@@ -15,6 +15,7 @@
 pub mod geometry;
 #[cfg(feature = "layout-adapter")]
 pub mod layout;
+pub mod semantic;
 pub mod translate;
 pub mod visual;
 
@@ -31,6 +32,7 @@ pub use visual::{
     Region, RegionId, RegionKind, SourceRef, StyleSpan, TextAlign, TextContent, TextLine,
     VisualDoc, VisualPage, WritingMode,
 };
+pub use semantic::*;
 
 #[cfg(test)]
 mod tests {
