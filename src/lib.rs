@@ -204,6 +204,8 @@ mod tests {
             provenance: Vec::new(),
             word_slots: Vec::new(),
             cell: None,
+            line_anchored: false,
+            vertical: false,
             breadcrumbs: Vec::new(),
             token_estimate: None,
         };

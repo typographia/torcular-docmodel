@@ -201,6 +201,14 @@ pub struct TransUnit {
     /// Set when this unit IS a table cell (one cell = one translation unit).
     #[serde(default)]
     pub cell: Option<CellSlot>,
+    /// The source geometry suggests anchoring each source line (table-body
+    /// shape); the typesetter emits line by line instead of re-flowing.
+    #[serde(default)]
+    pub line_anchored: bool,
+    /// A member source line is vertical/rotated: horizontal anchoring does
+    /// not apply and the unit must stay on the reflow path.
+    #[serde(default)]
+    pub vertical: bool,
     /// Heading breadcrumbs for translation chunking.
     #[serde(default)]
     pub breadcrumbs: Vec<String>,

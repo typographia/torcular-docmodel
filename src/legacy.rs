@@ -257,6 +257,8 @@ fn unit_from_paragraph(ir: &DocIr, page: u32, paragraph: &Paragraph) -> TransUni
         }],
         word_slots: Vec::new(),
         cell: None,
+        line_anchored: paragraph.line_anchored,
+        vertical: paragraph.has_vertical_line,
         breadcrumbs: Vec::new(),
         token_estimate: None,
     }
