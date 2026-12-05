@@ -293,6 +293,7 @@ fn collect_inlines(
                     id: *next_placeholder,
                     kind,
                     text,
+                    offset: plain.chars().count() as u32,
                     source,
                 });
                 *next_placeholder = (*next_placeholder).saturating_add(1);

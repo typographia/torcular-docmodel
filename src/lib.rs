@@ -181,6 +181,7 @@ mod tests {
                     id: 1,
                     kind: PlaceholderKind::Citation,
                     text: "[1]".into(),
+                    offset: 11,
                     source: SourceRef::default(),
                 }],
             },

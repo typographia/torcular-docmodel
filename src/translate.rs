@@ -43,6 +43,11 @@ pub struct Placeholder {
     pub kind: PlaceholderKind,
     /// Verbatim source fragment (what Keep re-renders).
     pub text: String,
+    /// Character offset in the surrounding plain text where the fragment
+    /// belongs.  The source builder fills it; a target translator preserves
+    /// it so the overlay can stitch the text back together.
+    #[serde(default)]
+    pub offset: u32,
     pub source: SourceRef,
 }
 

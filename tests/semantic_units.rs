@@ -142,4 +142,5 @@ fn math_inlines_become_formula_placeholders() {
         torcular_docmodel::PlaceholderKind::Formula
     );
     assert_eq!(unit.source.placeholders[0].text, "x^2");
+    assert_eq!(unit.source.placeholders[0].offset, 3);
 }
