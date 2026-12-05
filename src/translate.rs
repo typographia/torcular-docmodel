@@ -292,4 +292,94 @@ impl TransDoc {
         });
         Some(id)
     }
+
+    /// Link cross-page continuations: a unit whose text ends mid-sentence
+    /// continues into the first translatable unit of the next page.
+    ///
+    /// The rule mirrors the line-level detector the write pass used: only
+    /// translated units qualify (target present), table cells, code and
+    /// formulas never join, and a unit that already carries a continuation
+    /// (an overflow pair) is left alone.  Returns the number of links made.
+    pub fn link_cross_page_continuations(&mut self) -> usize {
+        use std::collections::BTreeMap;
+        let overflow_units: std::collections::HashSet<UnitId> = self
+            .pairs
+            .iter()
+            .map(|pair| pair.continuation)
+            .collect();
+        let mut pages: BTreeMap<u32, Vec<UnitId>> = BTreeMap::new();
+        for unit in &self.units {
+            if unit.target.is_none() || unit.continuation.is_some() {
+                continue;
+            }
+            if overflow_units.contains(&unit.id) {
+                continue;
+            }
+            if matches!(
+                unit.kind,
+                UnitKind::TableCell | UnitKind::Code | UnitKind::Formula
+            ) {
+                continue;
+            }
+            pages.entry(unit.page).or_default().push(unit.id);
+        }
+        let positions: std::collections::HashMap<UnitId, usize> = self
+            .units
+            .iter()
+            .enumerate()
+            .map(|(index, unit)| (unit.id, index))
+            .collect();
+        let page_numbers: Vec<u32> = pages.keys().copied().collect();
+        let mut count = 0usize;
+        for next_to in page_numbers.windows(2) {
+            let (page, next_page) = (next_to[0], next_to[1]);
+            if next_page != page.saturating_add(1) {
+                continue;
+            }
+            let Some(&last) = pages.get(&page).and_then(|ids| ids.last()) else {
+                continue;
+            };
+            let Some(&first) = pages.get(&next_page).and_then(|ids| ids.first()) else {
+                continue;
+            };
+            let (Some(&last_index), Some(&first_index)) =
+                (positions.get(&last), positions.get(&first))
+            else {
+                continue;
+            };
+            if !ends_open(&self.units[last_index].source.plain)
+                || !starts_continuation(&self.units[first_index].source.plain)
+            {
+                continue;
+            }
+            self.units[last_index].continuation = Some(first);
+            count += 1;
+        }
+        count
+    }
+}
+
+/// Terminal punctuation: a paragraph whose last prose char carries one of
+/// these does NOT continue on the next page.
+fn ends_open(text: &str) -> bool {
+    text.chars()
+        .rev()
+        .find(|ch| !ch.is_whitespace())
+        .is_none_or(|ch| {
+            !matches!(
+                ch,
+                '.' | '!' | '?' | ':' | ';' | '。' | '！' | '？' | '：' | '；' | '…' | '”' | '」' | '』'
+            )
+        })
+}
+
+/// A continuation starts lowercase / with a digit or an opening bracket;
+/// a fresh paragraph starts with a capital, a heading or a bullet.
+fn starts_continuation(text: &str) -> bool {
+    text.chars().next().is_some_and(|ch| {
+        ch.is_lowercase()
+            || ch.is_numeric()
+            || matches!(ch, '(' | '[' | '{' | '（' | '【' | '「')
+            || (ch as u32) >= 0x4E00
+    })
 }

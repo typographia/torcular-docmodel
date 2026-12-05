@@ -151,6 +151,34 @@ impl TransDoc {
             lines: out_lines,
         }
     }
+
+    /// Refresh unit targets and status from the legacy paragraphs.
+    ///
+    /// Until translation is applied to the units themselves, the paragraph
+    /// list remains the carrier of the translated text; this copies it over
+    /// so continuation detection and staged inventories see it.  Continuation
+    /// units (which have no paragraph) are left untouched.
+    pub fn sync_targets(&mut self, ir: &DocIr) {
+        let by_id: std::collections::HashMap<u32, &Paragraph> = ir
+            .pages
+            .iter()
+            .flat_map(|page| page.paragraphs.iter())
+            .map(|paragraph| (paragraph.id, paragraph))
+            .collect();
+        for unit in &mut self.units {
+            let Some(paragraph) = by_id.get(&unit.id) else {
+                continue;
+            };
+            unit.target = paragraph.translation.as_ref().map(tagged_text);
+            unit.status = match paragraph.status {
+                ParagraphStatus::Pending => UnitStatus::Pending,
+                ParagraphStatus::Translated | ParagraphStatus::OverflowContinued => {
+                    UnitStatus::Translated
+                }
+                ParagraphStatus::Untranslated => UnitStatus::Skipped,
+            };
+        }
+    }
 }
 
 /// The output of [TransDoc::split_cell_units]: the authored units plus the
