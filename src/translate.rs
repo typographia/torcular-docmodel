@@ -1,0 +1,141 @@
+use serde::{Deserialize, Serialize};
+
+use crate::geometry::{Affine, Pt, Rect};
+use crate::visual::{CharStyle, RegionId, SourceRef, StyleSpan, TextAlign, WritingMode};
+
+pub type UnitId = u32;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnitKind {
+    #[default]
+    Paragraph,
+    Heading,
+    Caption,
+    Footnote,
+    Reference,
+    ListItem,
+    TableCell,
+    Formula,
+    Code,
+    Header,
+    Footer,
+    PageNumber,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaceholderKind {
+    #[default]
+    Formula,
+    Citation,
+    Code,
+    Image,
+    Link,
+    Other,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Placeholder {
+    pub id: u32,
+    pub kind: PlaceholderKind,
+    /// Verbatim source fragment (what Keep re-renders).
+    pub text: String,
+    pub source: SourceRef,
+}
+
+/// Text in translation order, plus style spans and non-text placeholders.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TaggedText {
+    pub plain: String,
+    pub spans: Vec<StyleSpan>,
+    pub placeholders: Vec<Placeholder>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverflowPolicy {
+    #[default]
+    Shrink,
+    Expand,
+    Page,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LayoutBox {
+    pub rect: Rect,
+    /// Unit-local (x right, y down) to page space.
+    pub frame: Affine,
+    pub align: TextAlign,
+    pub direction: WritingMode,
+    pub leading: Pt,
+    pub min_size: Option<Pt>,
+    pub max_size: Option<Pt>,
+    pub overflow: OverflowPolicy,
+}
+
+impl Default for LayoutBox {
+    fn default() -> Self {
+        Self {
+            rect: Rect::ZERO,
+            frame: Affine::IDENTITY,
+            align: TextAlign::Left,
+            direction: WritingMode::Horizontal,
+            leading: 0.0,
+            min_size: None,
+            max_size: None,
+            overflow: OverflowPolicy::Shrink,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PolicyAction {
+    #[default]
+    Translate,
+    Keep,
+    Skip,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Policy {
+    pub action: PolicyAction,
+    pub reason: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnitStatus {
+    #[default]
+    Pending,
+    Translated,
+    Reviewed,
+    Failed,
+    Skipped,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TransUnit {
+    pub id: UnitId,
+    pub page: u32,
+    /// Source regions (or one region plus a sub-rect) this unit covers.
+    pub regions: Vec<RegionId>,
+    pub kind: UnitKind,
+    pub source: TaggedText,
+    pub target: Option<TaggedText>,
+    pub style: CharStyle,
+    pub constraints: LayoutBox,
+    pub status: UnitStatus,
+    /// Continuation across columns/pages, if any.
+    pub continuation: Option<UnitId>,
+    pub policy: Policy,
+    pub provenance: Vec<SourceRef>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TransDoc {
+    pub units: Vec<TransUnit>,
+    pub target_language: Option<String>,
+}
