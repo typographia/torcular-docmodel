@@ -13,6 +13,8 @@
 //! placements plus the original source refs.
 
 pub mod geometry;
+#[cfg(feature = "layout-adapter")]
+pub mod layout;
 pub mod translate;
 pub mod visual;
 
@@ -21,6 +23,9 @@ pub use translate::{
     LayoutBox, OverflowPolicy, Placeholder, PlaceholderKind, Policy, PolicyAction, TaggedText,
     TransDoc, TransUnit, UnitId, UnitKind, UnitStatus,
 };
+#[cfg(feature = "layout-adapter")]
+pub use layout::{visual_doc, visual_page};
+
 pub use visual::{
     Char, CharStyle, FontFace, FontId, GraphicsKind, GraphicsRef, ImageRef, Justify, PaintCopies,
     Region, RegionId, RegionKind, SourceRef, StyleSpan, TextAlign, TextContent, TextLine,
@@ -155,6 +160,8 @@ mod tests {
                     start: 0,
                     end: 5,
                     style: CharStyle::default(),
+                    font: 0,
+                    size: 10.0,
                     tag: 1,
                 }],
                 placeholders: vec![Placeholder {

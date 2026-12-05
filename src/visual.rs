@@ -116,6 +116,8 @@ pub struct StyleSpan {
     pub start: u32,
     pub end: u32,
     pub style: CharStyle,
+    pub font: FontId,
+    pub size: Pt,
     /// Stable tag id used by the translation protocol; 0 means anonymous.
     pub tag: u32,
 }
