@@ -280,7 +280,7 @@ fn unit_kind(class: SemClass) -> UnitKind {
         SemClass::Header => UnitKind::Header,
         SemClass::Footer => UnitKind::Footer,
         SemClass::Formula => UnitKind::Formula,
-        SemClass::Table => UnitKind::TableCell,
+        SemClass::Table | SemClass::TableCell => UnitKind::TableCell,
         SemClass::ListItem => UnitKind::ListItem,
         SemClass::Reference => UnitKind::Reference,
         SemClass::Code => UnitKind::Code,
@@ -297,6 +297,11 @@ fn policy_for(class: SemClass) -> Policy {
         SemClass::Formula | SemClass::Code | SemClass::Abandon => Policy {
             action: PolicyAction::Skip,
             reason: Some("non-translatable source".to_string()),
+        },
+        // A whole Table paragraph has no cell split; its text is not a unit.
+        SemClass::Table => Policy {
+            action: PolicyAction::Skip,
+            reason: Some("table needs a cell split".to_string()),
         },
         _ => Policy {
             action: PolicyAction::Translate,

@@ -65,7 +65,7 @@ fn kind_of(class: SemClass) -> UnitKind {
         SemClass::Header => UnitKind::Header,
         SemClass::Footer => UnitKind::Footer,
         SemClass::Formula => UnitKind::Formula,
-        SemClass::Table => UnitKind::TableCell,
+        SemClass::Table | SemClass::TableCell => UnitKind::TableCell,
         SemClass::ListItem => UnitKind::ListItem,
         SemClass::Reference => UnitKind::Reference,
         SemClass::Code => UnitKind::Code,
@@ -177,7 +177,6 @@ fn every_sem_class_and_status_maps_to_its_unit_value() {
             status,
             line_anchored: false,
             has_vertical_line: false,
-            cell: false,
         }
     }
 
@@ -190,6 +189,7 @@ fn every_sem_class_and_status_maps_to_its_unit_value() {
         SemClass::Footer,
         SemClass::Formula,
         SemClass::Table,
+        SemClass::TableCell,
         SemClass::ListItem,
         SemClass::Abandon,
         SemClass::Reference,
@@ -219,6 +219,7 @@ fn every_sem_class_and_status_maps_to_its_unit_value() {
                 | SemClass::Formula
                 | SemClass::Code
                 | SemClass::Abandon
+                | SemClass::Table
         );
         assert_eq!(
             unit.policy.action,

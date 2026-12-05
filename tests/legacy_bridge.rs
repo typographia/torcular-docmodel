@@ -22,7 +22,6 @@ fn paragraph(id: u32, class: SemClass, text: SegText, translation: Option<SegTex
         status: ParagraphStatus::Translated,
         line_anchored: false,
         has_vertical_line: false,
-        cell: false,
     }
 }
 

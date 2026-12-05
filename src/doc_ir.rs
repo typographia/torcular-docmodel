@@ -33,7 +33,12 @@ pub enum SemClass {
     /// Page footer — skipped by the default translation policy.
     Footer,
     Formula,
+    /// A whole table paragraph (content whose structure is unknown); the
+    /// class policy skips it.
     Table,
+    /// One table CELL carved out of a table paragraph by
+    /// [`apply_cell_grids`]: it IS the translation unit.
+    TableCell,
     ListItem,
     /// Decorative or non-content region; never translated.
     Abandon,
@@ -256,13 +261,6 @@ pub struct Paragraph {
     /// horizontal placement, so vertical lines must stay on the reflow
     /// path (their SourceLine "baseline" is the x-projection, not a y).
     pub has_vertical_line: bool,
-    /// One table CELL from an external structure model (see
-    /// [`apply_cell_grids`]): the region IS the cell box and the text is
-    /// the cell's runs merged across its visual lines, so the reflow
-    /// typesetter translates the cell content as a unit and wraps it
-    /// inside the cell instead of re-anchoring line by line.
-    #[serde(default)]
-    pub cell: bool,
 }
 
 /// The typesetter's verdict for one paragraph.
@@ -1551,7 +1549,6 @@ pub fn build_paragraphs_full(
             status: ParagraphStatus::Pending,
             line_anchored,
             has_vertical_line,
-            cell: false,
         });
     }
     (paragraphs, styles, paragraph_lines)
@@ -2135,14 +2132,13 @@ pub fn apply_cell_grids_tracked(
                 region,
                 size_pt: paragraph.size_pt,
                 style_id: paragraph.style_id,
-                class: SemClass::Table,
+                class: SemClass::TableCell,
                 text: SegText::from_source_lines(&seed, next_placeholder_id),
                 translation: None,
                 fit: None,
                 status: ParagraphStatus::Pending,
                 line_anchored: false,
                 has_vertical_line: false,
-                cell: true,
             });
             let grid_cell = grid.cells[index];
             assignments.push(CellSlotAssignment {
@@ -2299,7 +2295,6 @@ pub fn apply_cell_grids_tracked(
                     status: ParagraphStatus::Pending,
                     line_anchored: true,
                     has_vertical_line: false,
-                    cell: false,
                 });
                 next_id += 1;
                 out_lines.push(residual_lines);
@@ -2394,20 +2389,18 @@ impl DocIr {
     pub fn apply_translation(&mut self, provider: &mut dyn TranslationProvider) {
         for page in &mut self.pages {
             for paragraph in &mut page.paragraphs {
-                // Cell paragraphs (external table structure) carry Table
-                // class but ARE the translation unit — the class policy
-                // applies to whole-paragraph tables, not to their cells.
-                if !paragraph.cell
-                    && !matches!(
-                        paragraph.class,
-                        SemClass::Body
-                            | SemClass::Heading
-                            | SemClass::Caption
-                            | SemClass::Footnote
-                            | SemClass::ListItem
-                            | SemClass::Reference
-                    )
-                {
+                // A cell paragraph (SemClass::TableCell) IS the translation
+                // unit; a whole Table paragraph is not.
+                if !matches!(
+                    paragraph.class,
+                    SemClass::Body
+                        | SemClass::Heading
+                        | SemClass::Caption
+                        | SemClass::Footnote
+                        | SemClass::ListItem
+                        | SemClass::Reference
+                        | SemClass::TableCell
+                ) {
                     paragraph.status = ParagraphStatus::Untranslated;
                     continue;
                 }
@@ -2463,16 +2456,16 @@ impl DocIr {
         for page in &mut self.pages {
             for paragraph in &mut page.paragraphs {
                 seen.insert(paragraph.id);
-                let translatable = paragraph.cell
-                    || matches!(
-                        paragraph.class,
-                        SemClass::Body
-                            | SemClass::Heading
-                            | SemClass::Caption
-                            | SemClass::Footnote
-                            | SemClass::ListItem
-                            | SemClass::Reference
-                    );
+                let translatable = matches!(
+                    paragraph.class,
+                    SemClass::Body
+                        | SemClass::Heading
+                        | SemClass::Caption
+                        | SemClass::Footnote
+                        | SemClass::ListItem
+                        | SemClass::Reference
+                        | SemClass::TableCell
+                );
                 if !translatable {
                     paragraph.status = ParagraphStatus::Untranslated;
                     if by_id.contains_key(&paragraph.id) {
@@ -3366,7 +3359,6 @@ mod tests {
             status: ParagraphStatus::Pending,
             line_anchored: false,
             has_vertical_line: false,
-            cell: false,
         });
         ir.pages[0].paragraphs.push(Paragraph {
             id: 2,
@@ -3382,7 +3374,6 @@ mod tests {
             status: ParagraphStatus::Pending,
             line_anchored: false,
             has_vertical_line: false,
-            cell: false,
         });
         ir.apply_translation(&mut PerturbationProvider::new(1, 20, 20));
         assert_eq!(
@@ -3428,7 +3419,6 @@ mod tests {
             status: ParagraphStatus::Pending,
             line_anchored: false,
             has_vertical_line: false,
-            cell: false,
         };
         let mut ir = DocIr::default();
         ir.pages.push(SemPage {
@@ -3536,7 +3526,6 @@ mod tests {
             status: ParagraphStatus::Pending,
             line_anchored: false,
             has_vertical_line: false,
-            cell: false,
         });
         let text_segments_count = ir.pages[0].paragraphs[0].text.segments.len();
         ir.apply_translation(&mut provider);
@@ -3788,7 +3777,6 @@ mod cell_grid_tests {
             status: ParagraphStatus::Pending,
             line_anchored: true,
             has_vertical_line: false,
-            cell: false,
         }
     }
 
@@ -3854,7 +3842,7 @@ mod cell_grid_tests {
         assert_eq!((slot.grid, slot.row, slot.column), (0, 0, 0));
         assert_eq!(slot.row_span, 1);
         assert!(!slot.header);
-        assert!(paragraphs[0].cell);
+        assert_eq!(paragraphs[0].class, SemClass::TableCell);
         assert!(!paragraphs[0].line_anchored);
         assert_eq!(
             paragraphs
@@ -3870,7 +3858,7 @@ mod cell_grid_tests {
             "the merged cell's rows become one translation unit"
         );
         assert_eq!(paragraphs[1].text.translatable_text(), "A second");
-        assert!(!paragraphs[1].cell);
+        assert_ne!(paragraphs[1].class, SemClass::TableCell);
         assert!(paragraphs[1].line_anchored);
         // The cell region is the cell box inset horizontally by 2 pt.
         assert_eq!(paragraphs[0].region.left, (2.0 * PT) as Coord);
@@ -3906,7 +3894,7 @@ mod cell_grid_tests {
             &mut next_placeholder,
         );
         assert_eq!(paragraphs.len(), 1);
-        assert!(!paragraphs[0].cell);
+        assert_ne!(paragraphs[0].class, SemClass::TableCell);
         assert!(paragraphs[0].line_anchored);
         assert_eq!(source_lines[0][0].text, "left right");
     }
