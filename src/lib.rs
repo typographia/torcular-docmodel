@@ -6,9 +6,11 @@
 //!   provenance).
 //! - TransDoc: what to translate (unit, tagged source, policy, constraints).
 //!
-//! The types are deliberately independent of PDF, fonts and rendering.  An
-//! extractor builds VisualDoc; a projector derives TransDoc; typeset and
-//! write-back consume placements plus the original source refs.
+//! The types are deliberately independent of PDF, fonts and rendering.  This is
+//! a translation-side overlay: the reader's LayoutPage/DisplayList are the
+//! primary facts, and an adapter derives VisualDoc from them.  Core reader
+//! crates must not depend on this crate.  Typeset and write-back consume
+//! placements plus the original source refs.
 
 pub mod geometry;
 pub mod translate;
