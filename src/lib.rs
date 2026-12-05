@@ -21,12 +21,14 @@ pub mod display;
 #[cfg(feature = "layout-adapter")]
 pub mod layout;
 pub mod semantic;
+pub mod placement;
 pub mod translate;
 pub mod units;
 pub mod visual;
 
 pub use attrs::Attrs;
 pub use geometry::{Affine, Point, Pt, Quad, Rect};
+pub use placement::{LinePlacement, UnitPlacement};
 pub use translate::{
     LayoutBox, OverflowPolicy, Placeholder, PlaceholderKind, Policy, PolicyAction, TaggedText,
     TransDoc, TransUnit, UnitId, UnitKind, UnitStatus,
