@@ -12,6 +12,7 @@
 //! crates must not depend on this crate.  Typeset and write-back consume
 //! placements plus the original source refs.
 
+pub mod analysis;
 pub mod attrs;
 pub mod grid;
 pub mod provider;
@@ -27,6 +28,9 @@ pub mod translate;
 pub mod units;
 pub mod visual;
 
+pub use analysis::{
+    AnalyzedCell, AnalyzedPage, AnalyzedRegion, AnalyzedTable, LayoutAnalysis,
+};
 pub use attrs::Attrs;
 pub use grid::{grid_from_rules, CellBox, GridCell, TableGrid};
 pub use source::{
