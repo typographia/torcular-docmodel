@@ -1,9 +1,9 @@
 #![cfg(feature = "translation-doc-ir")]
 
 use torcular_docmodel::doc_ir::{
-    DocIr, ParagraphStatus, Seg, SemClass, SourceLineSeed, SegText,
+    DocIr, ParagraphStatus, Seg, SemClass, SemPage, SourceLineSeed, SegText,
 };
-use torcular_docmodel::{TransDoc, UnitKind, UnitStatus};
+use torcular_docmodel::{PolicyAction, TransDoc, UnitKind, UnitStatus};
 use torcular_layout::{
     Glyph, GlyphFlags, GlyphText, LayoutPage, PageBox, Point, Rect, TextDirection,
     MICRO_POINTS_PER_POINT as M, NO_MCID,
@@ -159,3 +159,100 @@ fn legacy_paragraphs_and_units_agree_on_content_shape() {
     assert_eq!(trans.units.len(), 1);
     assert_paragraph_matches_unit(&paragraph, &trans.units[0]);
 }
+
+#[test]
+fn every_sem_class_and_status_maps_to_its_unit_value() {
+    fn manual(id: u32, class: SemClass, status: ParagraphStatus) -> torcular_docmodel::doc_ir::Paragraph {
+        torcular_docmodel::doc_ir::Paragraph {
+            id,
+            src_page: 1,
+            blocks: Vec::new(),
+            region: Rect::new(0, 0, 100 * M, 50 * M),
+            size_pt: 12.0,
+            style_id: 0,
+            class,
+            text: SegText::plain(format!("text-{id}")),
+            translation: None,
+            fit: None,
+            status,
+            line_anchored: false,
+            has_vertical_line: false,
+            cell: false,
+        }
+    }
+
+    let classes = [
+        SemClass::Body,
+        SemClass::Heading,
+        SemClass::Caption,
+        SemClass::Footnote,
+        SemClass::Header,
+        SemClass::Footer,
+        SemClass::Formula,
+        SemClass::Table,
+        SemClass::ListItem,
+        SemClass::Abandon,
+        SemClass::Reference,
+        SemClass::Code,
+    ];
+    let paragraphs: Vec<_> = classes
+        .iter()
+        .enumerate()
+        .map(|(index, class)| manual(index as u32 + 1, *class, ParagraphStatus::Pending))
+        .collect();
+    let ir = DocIr {
+        pages: vec![SemPage {
+            index: 1,
+            size: [612 * M, 792 * M],
+            paragraphs,
+        }],
+        styles: Vec::new(),
+    };
+    let trans = TransDoc::from_doc_ir(&ir);
+    assert_eq!(trans.units.len(), classes.len());
+    for (unit, class) in trans.units.iter().zip(classes) {
+        assert_eq!(unit.kind, kind_of(class));
+        let skip = matches!(
+            class,
+            SemClass::Header
+                | SemClass::Footer
+                | SemClass::Formula
+                | SemClass::Code
+                | SemClass::Abandon
+        );
+        assert_eq!(
+            unit.policy.action,
+            if skip {
+                PolicyAction::Skip
+            } else {
+                PolicyAction::Translate
+            },
+            "policy for {class:?}"
+        );
+        assert_eq!(unit.status, UnitStatus::Pending);
+    }
+
+    let statuses = [
+        (ParagraphStatus::Pending, UnitStatus::Pending),
+        (ParagraphStatus::Translated, UnitStatus::Translated),
+        (ParagraphStatus::OverflowContinued, UnitStatus::Translated),
+        (ParagraphStatus::Untranslated, UnitStatus::Skipped),
+    ];
+    for (index, (legacy, expected)) in statuses.iter().enumerate() {
+        let ir = DocIr {
+            pages: vec![SemPage {
+                index: 1,
+                size: [612 * M, 792 * M],
+                paragraphs: vec![manual(
+                    index as u32 + 1,
+                    SemClass::Body,
+                    *legacy,
+                )],
+            }],
+            styles: Vec::new(),
+        };
+        let trans = TransDoc::from_doc_ir(&ir);
+        assert_eq!(trans.units[0].status, *expected);
+    }
+}
+
