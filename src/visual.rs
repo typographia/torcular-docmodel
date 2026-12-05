@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::attrs::Attrs;
 use crate::geometry::{Affine, Point, Pt, Quad, Rect};
 
 pub type RegionId = u32;
@@ -250,6 +251,8 @@ pub struct Region {
     pub confidence: f32,
     /// Original provider/model label, preserved for diagnostics.
     pub raw_label: Option<String>,
+    /// Structured extension attributes (ids, classes, key-values).
+    pub attrs: Option<Attrs>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

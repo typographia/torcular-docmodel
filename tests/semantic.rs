@@ -41,6 +41,7 @@ fn region(id: u32, kind: RegionKind, text: Option<TextContent>) -> Region {
         },
         confidence: 1.0,
         raw_label: None,
+        attrs: None,
     }
 }
 
@@ -250,4 +251,51 @@ fn table_head_and_foot_follow_row_labels() {
     assert_eq!(table.head.len(), 1);
     assert_eq!(table.foot.len(), 1);
     assert!(table.body.is_empty());
+}
+
+#[test]
+fn table_attrs_carry_short_caption_and_cell_spans() {
+    let mut table = region(40, RegionKind::Table, None);
+    let mut caption = region(41, RegionKind::Caption, text('L'));
+    caption.parent = Some(40);
+    caption.attrs = Some(torcular_docmodel::Attrs::new("cap", Vec::new()));
+    if let Some(attrs) = caption.attrs.as_mut() {
+        attrs.insert("short_caption", "S");
+    }
+    let mut head_row = region(42, RegionKind::TableRow, None);
+    head_row.parent = Some(40);
+    head_row.raw_label = Some("head".to_string());
+    head_row.children = vec![43, 44];
+    let mut wide = region(43, RegionKind::TableCell, text('W'));
+    wide.parent = Some(42);
+    wide.attrs = Some(torcular_docmodel::Attrs::new("wide", Vec::new()));
+    if let Some(attrs) = wide.attrs.as_mut() {
+        attrs.insert("colspan", "3");
+    }
+    let mut tall = region(44, RegionKind::TableCell, text('T'));
+    tall.parent = Some(42);
+    tall.attrs = Some(torcular_docmodel::Attrs::new("tall", Vec::new()));
+    if let Some(attrs) = tall.attrs.as_mut() {
+        attrs.insert("rowspan", "2");
+    }
+    table.children = vec![41, 42];
+
+    let visual = VisualDoc {
+        fonts: Vec::new(),
+        pages: vec![VisualPage {
+            index: 1,
+            box_page: Rect::new(0.0, 0.0, 612.0, 792.0),
+            regions: vec![table, caption, head_row, wide, tall],
+            reading_order: vec![40],
+        }],
+    };
+    let semantic = SemanticDoc::from_visual(&visual);
+    let table = semantic.blocks[0].table.as_ref().expect("table");
+    assert_eq!(table.head.len(), 2);
+    assert!(table.body.is_empty());
+    assert_eq!(table.head[0].col_span, 3);
+    assert_eq!(table.head[1].row_span, 2);
+    assert_eq!(table.columns.len(), 3);
+    let short = table.caption.as_ref().and_then(|caption| caption.short.as_ref()).expect("short");
+    assert_eq!(short[0].text.as_deref(), Some("S"));
 }

@@ -269,6 +269,7 @@ pub fn visual_page(page: &LayoutPage) -> VisualPage {
             },
             confidence: 1.0,
             raw_label: None,
+            attrs: None,
         });
     }
 

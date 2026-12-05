@@ -12,6 +12,7 @@
 //! crates must not depend on this crate.  Typeset and write-back consume
 //! placements plus the original source refs.
 
+pub mod attrs;
 pub mod geometry;
 #[cfg(feature = "display-adapter")]
 pub mod display;
@@ -22,6 +23,7 @@ pub mod translate;
 pub mod units;
 pub mod visual;
 
+pub use attrs::Attrs;
 pub use geometry::{Affine, Point, Pt, Quad, Rect};
 pub use translate::{
     LayoutBox, OverflowPolicy, Placeholder, PlaceholderKind, Policy, PolicyAction, TaggedText,
@@ -86,6 +88,7 @@ mod tests {
             source: SourceRef::default(),
             confidence: 1.0,
             raw_label: Some("paragraph".into()),
+            attrs: None,
         };
         let cell = Region {
             id: 2,
@@ -103,6 +106,7 @@ mod tests {
             source: SourceRef::default(),
             confidence: 0.9,
             raw_label: Some("table cell".into()),
+            attrs: None,
         };
         paragraph.children = vec![2];
         VisualDoc {

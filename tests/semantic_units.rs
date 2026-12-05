@@ -41,6 +41,7 @@ fn region(id: u32, kind: RegionKind, text: Option<TextContent>) -> Region {
         },
         confidence: 1.0,
         raw_label: None,
+        attrs: None,
     }
 }
 

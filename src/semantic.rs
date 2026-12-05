@@ -10,46 +10,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::attrs::Attrs;
 use crate::geometry::Pt;
 use crate::visual::{Region, RegionId, RegionKind, SourceRef, TextContent, VisualDoc};
 
 /// A stable semantic-node id.  It survives line breaking and serialization.
 pub type NodeId = u32;
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Attrs {
-    pub id: String,
-    pub classes: Vec<String>,
-    pub key_values: Vec<(String, String)>,
-}
-
-impl Attrs {
-    #[must_use]
-    pub fn new(id: impl Into<String>, classes: Vec<String>) -> Self {
-        Self {
-            id: id.into(),
-            classes,
-            key_values: Vec::new(),
-        }
-    }
-
-    pub fn insert(&mut self, key: impl Into<String>, value: impl Into<String>) {
-        self.key_values.push((key.into(), value.into()));
-    }
-
-    #[must_use]
-    pub fn has_class(&self, class: &str) -> bool {
-        self.classes.iter().any(|item| item == class)
-    }
-
-    #[must_use]
-    pub fn get(&self, key: &str) -> Option<&str> {
-        self.key_values
-            .iter()
-            .find(|(item, _)| item == key)
-            .map(|(_, value)| value.as_str())
-    }
-}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DocMeta {
@@ -536,7 +502,7 @@ fn table_block(
             .collect();
         columns = direct.len();
         for (column, cell) in direct.iter().enumerate() {
-            body.push(cell_from_region(
+            let cell = cell_from_region(
                 cell,
                 by_id,
                 next,
@@ -544,7 +510,9 @@ fn table_block(
                 0,
                 column as u32,
                 depth + 1,
-            ));
+            );
+            columns = columns.max(column + cell.col_span as usize);
+            body.push(cell);
         }
     } else {
         for (row_index, row) in rows.iter().enumerate() {
@@ -564,6 +532,7 @@ fn table_block(
                     column as u32,
                     depth + 1,
                 );
+                columns = columns.max(column + cell.col_span as usize);
                 match bucket {
                     0 => head.push(cell),
                     2 => foot.push(cell),
@@ -595,8 +564,10 @@ fn table_block(
 
 fn table_row_bucket(row: &Region) -> u8 {
     let label = row
-        .raw_label
-        .as_deref()
+        .attrs
+        .as_ref()
+        .and_then(|attrs| attrs.get("role"))
+        .or(row.raw_label.as_deref())
         .unwrap_or_default()
         .to_ascii_lowercase();
     if label.contains("head") {
@@ -615,8 +586,27 @@ fn caption_from_region(
     spans: &mut SpanTable,
     depth: usize,
 ) -> Caption {
+    let short = region
+        .attrs
+        .as_ref()
+        .and_then(|attrs| attrs.get("short_caption"))
+        .map(|text| {
+            let id = take_id(next);
+            let chars = CharRange::default();
+            let inline = Inline {
+                id,
+                kind: InlineKind::Str,
+                attrs: attrs_for_region(region),
+                text: Some(text.to_string()),
+                region: Some(region.id),
+                chars: Some(chars),
+                ..Inline::default()
+            };
+            spans.insert(id, region.source.clone(), chars);
+            vec![inline]
+        });
     Caption {
-        short: None,
+        short,
         long: vec![block_from_region(region, by_id, next, spans, depth + 1)],
     }
 }
@@ -646,12 +636,26 @@ fn cell_from_region(
     for child in children_of(region, by_id) {
         blocks.push(block_from_region(child, by_id, next, spans, depth + 1));
     }
+    let row_span = region
+        .attrs
+        .as_ref()
+        .and_then(|attrs| attrs.get("rowspan"))
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(1)
+        .max(1);
+    let col_span = region
+        .attrs
+        .as_ref()
+        .and_then(|attrs| attrs.get("colspan"))
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(1)
+        .max(1);
     Cell {
         attrs,
         row,
         column,
-        row_span: 1,
-        col_span: 1,
+        row_span,
+        col_span,
         blocks,
     }
 }

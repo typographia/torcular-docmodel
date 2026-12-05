@@ -163,5 +163,6 @@ fn make_region(
         source,
         confidence: 1.0,
         raw_label: Some(if image { "display:image" } else { "display:path" }.to_string()),
+        attrs: None,
     }
 }
