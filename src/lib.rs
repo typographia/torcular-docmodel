@@ -14,6 +14,7 @@
 
 pub mod attrs;
 pub mod grid;
+pub mod provider;
 #[cfg(feature = "translation-doc-ir")]
 pub mod doc_ir;
 #[cfg(feature = "translation-doc-ir")]
@@ -31,6 +32,7 @@ pub mod visual;
 
 pub use attrs::Attrs;
 pub use grid::{grid_from_rules, CellBox, GridCell, TableGrid};
+pub use provider::{MockZhProvider, PerturbationProvider, ShiftMockProvider, TranslationProvider};
 pub use geometry::{Affine, Point, Pt, Quad, Rect};
 pub use placement::{LinePlacement, UnitPlacement};
 pub use translate::{
