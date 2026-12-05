@@ -209,6 +209,25 @@ pub struct TransUnit {
     pub token_estimate: Option<u32>,
 }
 
+/// One overflow continuation: the extra source/translation page pair the
+/// write pass appends after the unit's own pair.  The pair is planned in the
+/// Trans layer; page emission (fonts, resources) stays a write concern.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ContinuationPair {
+    /// Source page the pair is inserted after (the page's own number).
+    pub page: u32,
+    /// The unit whose translation did not fit its box.
+    pub unit: UnitId,
+    /// The continuation unit holding the remainder.
+    pub continuation: UnitId,
+    /// Verbatim source tail texts shown on the left page.
+    pub source_lines: Vec<String>,
+    /// Wrapped remainder lines shown on the right page.
+    pub target_lines: Vec<String>,
+    pub left_label: String,
+    pub right_label: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TransDoc {
     pub units: Vec<TransUnit>,
@@ -216,5 +235,61 @@ pub struct TransDoc {
     /// CellSlot.grid indexes this list.
     #[serde(default)]
     pub grids: Vec<crate::grid::TableGrid>,
+    /// Overflow follow-up pairs, in emission order.
+    #[serde(default)]
+    pub pairs: Vec<ContinuationPair>,
     pub target_language: Option<String>,
+}
+
+impl TransDoc {
+    /// Append a continuation for an overflowed unit.
+    ///
+    /// The remainder becomes a real unit (linked from the original through
+    /// TransUnit.continuation), and the page pair that carries it is recorded
+    /// on the document.  Returns the continuation unit id, or None when the
+    /// unit is unknown.
+    pub fn push_overflow_continuation(
+        &mut self,
+        unit: UnitId,
+        page: u32,
+        source_lines: Vec<String>,
+        target_lines: Vec<String>,
+        left_label: String,
+        right_label: String,
+    ) -> Option<UnitId> {
+        let index = self.units.iter().position(|candidate| candidate.id == unit)?;
+        let mut continuation = self.units[index].clone();
+        let id = self
+            .units
+            .iter()
+            .map(|candidate| candidate.id)
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1);
+        continuation.id = id;
+        continuation.source = TaggedText {
+            plain: source_lines.join(" "),
+            ..TaggedText::default()
+        };
+        continuation.target = Some(TaggedText {
+            plain: target_lines.join(" "),
+            ..TaggedText::default()
+        });
+        continuation.status = UnitStatus::Translated;
+        continuation.continuation = None;
+        continuation.cell = None;
+        continuation.word_slots = Vec::new();
+        self.units.push(continuation);
+        self.units[index].continuation = Some(id);
+        self.pairs.push(ContinuationPair {
+            page,
+            unit,
+            continuation: id,
+            source_lines,
+            target_lines,
+            left_label,
+            right_label,
+        });
+        Some(id)
+    }
 }

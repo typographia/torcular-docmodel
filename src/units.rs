@@ -45,6 +45,7 @@ impl TransDoc {
         Self {
             units,
             grids: Vec::new(),
+            pairs: Vec::new(),
             target_language: None,
         }
     }
