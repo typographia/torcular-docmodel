@@ -6,11 +6,11 @@
 
 use crate::doc_ir::{
     DocIr, Paragraph, ParagraphStatus, Placeholder as LegacyPlaceholder, SegText as LegacySegText,
-    SemClass,
+    SemClass, SourceLine, SourceWord,
 };
 use crate::translate::{
     LayoutBox, OverflowPolicy, Placeholder, PlaceholderKind, Policy, PolicyAction, TaggedText,
-    TransDoc, TransUnit, UnitId, UnitKind, UnitStatus,
+    TransDoc, TransUnit, UnitId, UnitKind, UnitStatus, WordGlyph, WordSlot,
 };
 use crate::visual::{CharStyle, SourceRef, TextAlign, WritingMode};
 use torcular_layout::{LayoutPage, MICRO_POINTS_PER_POINT};
@@ -44,6 +44,59 @@ impl TransDoc {
         heights_pt: &[f64],
     ) -> Self {
         Self::from_doc_ir(&DocIr::from_layout_pages(pages, heights_pt))
+    }
+
+    /// Attach the per-line word slots to the units built by this bridge.
+    ///
+    /// The source lines stay beside the paragraph in the legacy plan; this
+    /// copies only the word-slot data into the Trans layer.
+    #[must_use]
+    pub fn from_doc_ir_with_lines(
+        ir: &DocIr,
+        page_lines: &[Vec<Vec<SourceLine>>],
+    ) -> Self {
+        let mut trans = Self::from_doc_ir(ir);
+        let mut index = 0usize;
+        for (page_index, page) in ir.pages.iter().enumerate() {
+            for paragraph_index in 0..page.paragraphs.len() {
+                if let Some(lines) = page_lines
+                    .get(page_index)
+                    .and_then(|paragraphs| paragraphs.get(paragraph_index))
+                {
+                    trans.units[index].word_slots = lines
+                        .iter()
+                        .map(|line| line.words.iter().map(word_slot).collect())
+                        .collect();
+                }
+                index += 1;
+            }
+        }
+        trans
+    }
+}
+
+fn word_slot(word: &SourceWord) -> WordSlot {
+    WordSlot {
+        text: word.text.clone(),
+        x_pt: word.x_pt,
+        width_pt: word.width_pt,
+        bold: word.bold,
+        italic: word.italic,
+        fill_rgb: word.fill_rgb,
+        font: word.font.clone(),
+        size_pt: word.size_pt,
+        baseline_pt: word.baseline_pt,
+        mixed: word.mixed,
+        glyphs: word
+            .glyphs
+            .iter()
+            .map(|glyph| WordGlyph {
+                text: glyph.text.clone(),
+                x_pt: glyph.x_pt,
+                y_pt: glyph.y_pt,
+                advance_pt: glyph.advance_pt,
+            })
+            .collect(),
     }
 }
 
@@ -79,6 +132,7 @@ fn unit_from_paragraph(ir: &DocIr, page: u32, paragraph: &Paragraph) -> TransUni
             page,
             ..SourceRef::default()
         }],
+        word_slots: Vec::new(),
         breadcrumbs: Vec::new(),
         token_estimate: None,
     }

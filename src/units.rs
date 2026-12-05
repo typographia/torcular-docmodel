@@ -208,6 +208,7 @@ fn push_unit(
         continuation: None,
         policy,
         provenance: vec![region.source.clone()],
+        word_slots: Vec::new(),
         breadcrumbs: Vec::new(),
         token_estimate: None,
     };

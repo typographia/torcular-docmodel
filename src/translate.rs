@@ -51,6 +51,33 @@ pub struct Placeholder {
     pub source: SourceRef,
 }
 
+/// One glyph of a source word slot, in page points.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct WordGlyph {
+    pub text: String,
+    pub x_pt: f64,
+    pub y_pt: f64,
+    pub advance_pt: f64,
+}
+
+/// One source word slot: a word-preserving translation is placed token by
+/// token at these x positions and ink widths.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct WordSlot {
+    pub text: String,
+    pub x_pt: f64,
+    pub width_pt: f64,
+    pub bold: bool,
+    pub italic: bool,
+    pub fill_rgb: [u8; 3],
+    pub font: String,
+    pub size_pt: f64,
+    pub baseline_pt: f64,
+    /// The word spans more than one style; it cannot be a single styled token.
+    pub mixed: bool,
+    pub glyphs: Vec<WordGlyph>,
+}
+
 /// Text in translation order, plus style spans and non-text placeholders.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TaggedText {
@@ -144,6 +171,9 @@ pub struct TransUnit {
     pub continuation: Option<UnitId>,
     pub policy: Policy,
     pub provenance: Vec<SourceRef>,
+    /// Per source line, the word slots the translated tokens mirror.
+    #[serde(default)]
+    pub word_slots: Vec<Vec<WordSlot>>,
     /// Heading breadcrumbs for translation chunking.
     #[serde(default)]
     pub breadcrumbs: Vec<String>,

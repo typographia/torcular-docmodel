@@ -198,6 +198,7 @@ mod tests {
             continuation: None,
             policy: Policy::default(),
             provenance: Vec::new(),
+            word_slots: Vec::new(),
             breadcrumbs: Vec::new(),
             token_estimate: None,
         };
