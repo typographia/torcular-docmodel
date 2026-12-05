@@ -1,0 +1,166 @@
+//! Bridge from the legacy DocIr paragraphs to the new TransDoc units.
+//!
+//! The legacy builder still supplies word slots, table grids and page plans;
+//! this adapter exposes the same paragraphs as TransUnits so the new
+//! semantic/placement path can be compared and migrated paragraph by paragraph.
+
+use crate::doc_ir::{
+    DocIr, Paragraph, ParagraphStatus, Placeholder as LegacyPlaceholder, SegText as LegacySegText,
+    SemClass,
+};
+use crate::translate::{
+    LayoutBox, OverflowPolicy, Placeholder, PlaceholderKind, Policy, PolicyAction, TaggedText,
+    TransDoc, TransUnit, UnitId, UnitKind, UnitStatus,
+};
+use crate::visual::{CharStyle, SourceRef, TextAlign, WritingMode};
+use torcular_layout::MICRO_POINTS_PER_POINT;
+
+impl TransDoc {
+    /// Project every legacy paragraph into a translation unit.
+    ///
+    /// This is a compatibility view: word slots, table grids, line anchoring and
+    /// page pairs remain in DocIr; the unit keeps the semantic class, source and
+    /// target text, placeholders, nominal size and region constraints.
+    #[must_use]
+    pub fn from_doc_ir(ir: &DocIr) -> Self {
+        let mut units = Vec::new();
+        for page in &ir.pages {
+            for paragraph in &page.paragraphs {
+                units.push(unit_from_paragraph(ir, page.index, paragraph));
+            }
+        }
+        Self {
+            units,
+            target_language: None,
+        }
+    }
+}
+
+fn unit_from_paragraph(ir: &DocIr, page: u32, paragraph: &Paragraph) -> TransUnit {
+    let kind = unit_kind(paragraph.class);
+    let policy = policy_for(paragraph.class);
+    let status = match paragraph.status {
+        ParagraphStatus::Pending => UnitStatus::Pending,
+        ParagraphStatus::Translated | ParagraphStatus::OverflowContinued => {
+            UnitStatus::Translated
+        }
+        ParagraphStatus::Untranslated => UnitStatus::Skipped,
+    };
+    let source = tagged_text(&paragraph.text);
+    let target = paragraph.translation.as_ref().map(tagged_text);
+    let size = paragraph.size_pt;
+    TransUnit {
+        id: paragraph.id as UnitId,
+        page,
+        regions: Vec::new(),
+        node: None,
+        kind,
+        size,
+        source,
+        target,
+        style: CharStyle::default(),
+        constraints: layout_box(paragraph.region),
+        status,
+        continuation: None,
+        policy,
+        provenance: vec![SourceRef {
+            provider: "torcular-doc-ir".to_string(),
+            page,
+            ..SourceRef::default()
+        }],
+        breadcrumbs: Vec::new(),
+        token_estimate: None,
+    }
+}
+
+fn tagged_text(text: &LegacySegText) -> TaggedText {
+    let mut plain = String::new();
+    let mut placeholders = Vec::new();
+    for segment in &text.segments {
+        match segment {
+            crate::doc_ir::Seg::Text(value) => plain.push_str(value),
+            crate::doc_ir::Seg::Placeholder(placeholder) => {
+                placeholders.push(placeholder_from_legacy(placeholder, &plain));
+            }
+        }
+    }
+    TaggedText {
+        plain,
+        spans: Vec::new(),
+        placeholders,
+    }
+}
+
+fn placeholder_from_legacy(placeholder: &LegacyPlaceholder, plain: &str) -> Placeholder {
+    Placeholder {
+        id: placeholder.id,
+        kind: placeholder_kind(placeholder),
+        text: placeholder.text.clone(),
+        offset: plain.chars().count() as u32,
+        source: SourceRef::default(),
+    }
+}
+
+fn placeholder_kind(placeholder: &LegacyPlaceholder) -> PlaceholderKind {
+    match placeholder.kind {
+        crate::doc_ir::PlaceholderKind::Formula => PlaceholderKind::Formula,
+        crate::doc_ir::PlaceholderKind::Citation => PlaceholderKind::Citation,
+        crate::doc_ir::PlaceholderKind::Code => PlaceholderKind::Code,
+        crate::doc_ir::PlaceholderKind::Number | crate::doc_ir::PlaceholderKind::Custom => {
+            PlaceholderKind::Other
+        }
+    }
+}
+
+fn unit_kind(class: SemClass) -> UnitKind {
+    match class {
+        SemClass::Body => UnitKind::Paragraph,
+        SemClass::Heading => UnitKind::Heading,
+        SemClass::Caption => UnitKind::Caption,
+        SemClass::Footnote => UnitKind::Footnote,
+        SemClass::Header => UnitKind::Header,
+        SemClass::Footer => UnitKind::Footer,
+        SemClass::Formula => UnitKind::Formula,
+        SemClass::Table => UnitKind::TableCell,
+        SemClass::ListItem => UnitKind::ListItem,
+        SemClass::Reference => UnitKind::Reference,
+        SemClass::Code => UnitKind::Code,
+        SemClass::Abandon => UnitKind::Other,
+    }
+}
+
+fn policy_for(class: SemClass) -> Policy {
+    match class {
+        SemClass::Header | SemClass::Footer => Policy {
+            action: PolicyAction::Skip,
+            reason: Some("page furniture".to_string()),
+        },
+        SemClass::Formula | SemClass::Code | SemClass::Abandon => Policy {
+            action: PolicyAction::Skip,
+            reason: Some("non-translatable source".to_string()),
+        },
+        _ => Policy {
+            action: PolicyAction::Translate,
+            reason: None,
+        },
+    }
+}
+
+fn layout_box(region: torcular_layout::Rect) -> LayoutBox {
+    let micro = MICRO_POINTS_PER_POINT as f64;
+    LayoutBox {
+        rect: crate::geometry::Rect::new(
+            region.left as f64 / micro,
+            region.bottom as f64 / micro,
+            region.right as f64 / micro,
+            region.top as f64 / micro,
+        ),
+        frame: crate::geometry::Affine::IDENTITY,
+        align: TextAlign::Left,
+        direction: WritingMode::Horizontal,
+        leading: 0.0,
+        min_size: None,
+        max_size: None,
+        overflow: OverflowPolicy::Shrink,
+    }
+}

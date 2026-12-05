@@ -25,5 +25,7 @@ core page/text model.
   (`build_paragraphs*`, table grids, page pairs, perturbation providers) live in
   `docmodel::doc_ir` behind the `translation-doc-ir` feature.  `placement`
   defines the shared `UnitPlacement`/`LinePlacement` used by typeset and write.
+  `TransDoc::from_doc_ir` exposes legacy DocIr paragraphs as units for parity
+  while the builders are migrated.
 
 Licensed under MIT OR Apache-2.0.

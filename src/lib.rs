@@ -15,6 +15,8 @@
 pub mod attrs;
 #[cfg(feature = "translation-doc-ir")]
 pub mod doc_ir;
+#[cfg(feature = "translation-doc-ir")]
+pub mod legacy;
 pub mod geometry;
 #[cfg(feature = "display-adapter")]
 pub mod display;
