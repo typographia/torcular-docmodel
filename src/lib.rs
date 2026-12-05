@@ -13,6 +13,8 @@
 //! placements plus the original source refs.
 
 pub mod attrs;
+#[cfg(feature = "translation-doc-ir")]
+pub mod doc_ir;
 pub mod geometry;
 #[cfg(feature = "display-adapter")]
 pub mod display;

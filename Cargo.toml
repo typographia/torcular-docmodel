@@ -11,10 +11,12 @@ rust-version = "1.88"
 default = ["layout-adapter"]
 layout-adapter = ["dep:torcular-layout"]
 display-adapter = ["layout-adapter", "dep:torcular-display"]
+# The translation DocIr/paragraph builders live here now; off by default.
+translation-doc-ir = ["layout-adapter"]
 
 [dependencies]
 serde = { version = "1", features = ["derive", "rc"] }
-torcular-layout = { git = "https://github.com/typographia/torcular-layout.git", rev = "871c3bb0cf1a2235d2edb051755edf430de99b55", optional = true }
+torcular-layout = { git = "https://github.com/typographia/torcular-layout.git", rev = "8d8699ff0f324e2d8f78aaa3f612d7f048ec8fe7", optional = true }
 torcular-display = { git = "https://github.com/typographia/torcular-display.git", rev = "42d632a716f85ffb95b8811418af9691966c3a80", optional = true }
 
 [dev-dependencies]
