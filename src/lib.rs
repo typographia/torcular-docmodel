@@ -13,6 +13,8 @@
 //! placements plus the original source refs.
 
 pub mod geometry;
+#[cfg(feature = "display-adapter")]
+pub mod display;
 #[cfg(feature = "layout-adapter")]
 pub mod layout;
 pub mod semantic;
@@ -25,6 +27,8 @@ pub use translate::{
     LayoutBox, OverflowPolicy, Placeholder, PlaceholderKind, Policy, PolicyAction, TaggedText,
     TransDoc, TransUnit, UnitId, UnitKind, UnitStatus,
 };
+#[cfg(feature = "display-adapter")]
+pub use display::visual_page_with_display;
 #[cfg(feature = "layout-adapter")]
 pub use layout::{visual_doc, visual_page};
 
@@ -158,6 +162,7 @@ mod tests {
             regions: vec![1],
             node: None,
             kind: UnitKind::Paragraph,
+            size: 10.0,
             source: TaggedText {
                 plain: "Prior work [1] agrees".into(),
                 spans: vec![StyleSpan {

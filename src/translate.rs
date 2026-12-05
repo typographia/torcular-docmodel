@@ -127,6 +127,9 @@ pub struct TransUnit {
     #[serde(default)]
     pub node: Option<NodeId>,
     pub kind: UnitKind,
+    /// Nominal source size in points; placement may override it.
+    #[serde(default)]
+    pub size: Pt,
     pub source: TaggedText,
     pub target: Option<TaggedText>,
     pub style: CharStyle,

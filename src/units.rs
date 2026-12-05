@@ -182,6 +182,12 @@ fn push_unit(
     }
     let kind = unit_kind(block, region);
     let policy = policy_for(kind);
+    let size = region
+        .text
+        .as_ref()
+        .and_then(|text| text.lines.first())
+        .and_then(|line| line.chars.first())
+        .map_or(0.0, |ch| ch.size);
     let status = if policy.action == PolicyAction::Skip {
         UnitStatus::Skipped
     } else {
@@ -193,6 +199,7 @@ fn push_unit(
         regions: vec![region.id],
         node: Some(block.id),
         kind,
+        size,
         source,
         target: None,
         style: region.text.as_ref().map_or_else(Default::default, |text| text.style),

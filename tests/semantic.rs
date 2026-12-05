@@ -109,6 +109,23 @@ fn semantic_projection_keeps_region_and_character_ranges() {
     assert_eq!(opaque.kind, BlockKind::Opaque);
     assert!(semantic.spans.get(opaque.id).is_some());
 
+    let projections = semantic.projections();
+    let para_row = projections
+        .iter()
+        .find(|row| row.node == para.id)
+        .expect("block projection");
+    assert_eq!(para_row.pandoc_kind, "para");
+    assert_eq!(para_row.semantic_kind, "para");
+    assert_eq!(para_row.visual_region, Some(7));
+    assert!(para_row.source.is_some());
+    assert!(para_row.extras.iter().any(|extra| extra == "region"));
+    let inline_row = projections
+        .iter()
+        .find(|row| row.node == para.inlines[0].id)
+        .expect("inline projection");
+    assert_eq!(inline_row.pandoc_kind, "str");
+    assert!(inline_row.extras.iter().any(|extra| extra == "chars"));
+
     let json = serde_json::to_string(&semantic).expect("serialize");
     let back: SemanticDoc = serde_json::from_str(&json).expect("deserialize");
     assert_eq!(back, semantic);
@@ -200,4 +217,37 @@ fn table_and_figure_children_become_structured_blocks() {
     let mut inline_count = 0;
     semantic.walk_inlines(&mut |_| inline_count += 1);
     assert!(inline_count >= 6);
+}
+
+#[test]
+fn table_head_and_foot_follow_row_labels() {
+    let mut table = region(30, RegionKind::Table, None);
+    let mut head_row = region(31, RegionKind::TableRow, None);
+    head_row.parent = Some(30);
+    head_row.raw_label = Some("head".to_string());
+    head_row.children = vec![33];
+    let mut foot_row = region(32, RegionKind::TableRow, None);
+    foot_row.parent = Some(30);
+    foot_row.raw_label = Some("foot".to_string());
+    foot_row.children = vec![34];
+    let mut head_cell = region(33, RegionKind::TableCell, text('H'));
+    head_cell.parent = Some(31);
+    let mut foot_cell = region(34, RegionKind::TableCell, text('F'));
+    foot_cell.parent = Some(32);
+    table.children = vec![31, 32];
+
+    let visual = VisualDoc {
+        fonts: Vec::new(),
+        pages: vec![VisualPage {
+            index: 1,
+            box_page: Rect::new(0.0, 0.0, 612.0, 792.0),
+            regions: vec![table, head_row, foot_row, head_cell, foot_cell],
+            reading_order: vec![30],
+        }],
+    };
+    let semantic = SemanticDoc::from_visual(&visual);
+    let table = semantic.blocks[0].table.as_ref().expect("table");
+    assert_eq!(table.head.len(), 1);
+    assert_eq!(table.foot.len(), 1);
+    assert!(table.body.is_empty());
 }

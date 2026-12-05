@@ -10,10 +10,12 @@ rust-version = "1.88"
 [features]
 default = ["layout-adapter"]
 layout-adapter = ["dep:torcular-layout"]
+display-adapter = ["layout-adapter", "dep:torcular-display"]
 
 [dependencies]
 serde = { version = "1", features = ["derive", "rc"] }
 torcular-layout = { git = "https://github.com/typographia/torcular-layout.git", rev = "871c3bb0cf1a2235d2edb051755edf430de99b55", optional = true }
+torcular-display = { git = "https://github.com/typographia/torcular-display.git", rev = "42d632a716f85ffb95b8811418af9691966c3a80", optional = true }
 
 [dev-dependencies]
 serde_json = "1"

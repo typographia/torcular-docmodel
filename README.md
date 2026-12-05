@@ -9,7 +9,9 @@ core page/text model.
 ## Layers
 
 - VisualDoc: pages, affine region trees, chars, text lines, paint copies and
-  source refs.  Geometry is authoritative.
+  source refs.  Geometry is authoritative.  The optional `display-adapter`
+  feature also projects non-text DisplayList ops into image/drawing/background
+  regions.
 - SemanticDoc: Block/Inline, Attrs, DocMeta, stable NodeId and a side-table
   SpanTable that maps each node back to its region, source ref and character
   range.  Table rows/cells and figure captions/children project into the

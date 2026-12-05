@@ -336,6 +336,16 @@ pub struct Diagnostic {
     pub help: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PandocProjection {
+    pub node: NodeId,
+    pub pandoc_kind: String,
+    pub semantic_kind: String,
+    pub visual_region: Option<RegionId>,
+    pub source: Option<SourceRef>,
+    pub extras: Vec<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SemanticDoc {
     pub meta: DocMeta,
@@ -514,7 +524,9 @@ fn table_block(
         .filter(|child| child.kind == RegionKind::TableRow)
         .copied()
         .collect();
-    let mut cells = Vec::new();
+    let mut head = Vec::new();
+    let mut body = Vec::new();
+    let mut foot = Vec::new();
     let mut columns = 0usize;
     if rows.is_empty() {
         let direct: Vec<&Region> = children
@@ -524,7 +536,7 @@ fn table_block(
             .collect();
         columns = direct.len();
         for (column, cell) in direct.iter().enumerate() {
-            cells.push(cell_from_region(
+            body.push(cell_from_region(
                 cell,
                 by_id,
                 next,
@@ -541,8 +553,9 @@ fn table_block(
                 .filter(|child| child.kind == RegionKind::TableCell)
                 .collect();
             columns = columns.max(row_cells.len());
+            let bucket = table_row_bucket(row);
             for (column, cell) in row_cells.iter().enumerate() {
-                cells.push(cell_from_region(
+                let cell = cell_from_region(
                     cell,
                     by_id,
                     next,
@@ -550,7 +563,12 @@ fn table_block(
                     row_index as u32,
                     column as u32,
                     depth + 1,
-                ));
+                );
+                match bucket {
+                    0 => head.push(cell),
+                    2 => foot.push(cell),
+                    _ => body.push(cell),
+                }
             }
         }
     }
@@ -559,9 +577,9 @@ fn table_block(
         attrs: attrs.clone(),
         caption,
         columns: vec![ColSpec::default(); columns],
-        head: Vec::new(),
-        body: cells,
-        foot: Vec::new(),
+        head,
+        body,
+        foot,
     };
     let block = Block {
         id,
@@ -573,6 +591,21 @@ fn table_block(
     };
     spans.insert(id, region.source.clone(), CharRange::default());
     block
+}
+
+fn table_row_bucket(row: &Region) -> u8 {
+    let label = row
+        .raw_label
+        .as_deref()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if label.contains("head") {
+        0
+    } else if label.contains("foot") {
+        2
+    } else {
+        1
+    }
 }
 
 fn caption_from_region(
@@ -1055,4 +1088,132 @@ fn walk_caption_inlines<'a>(caption: &'a Caption, visit: &mut impl FnMut(&'a Inl
     for block in &caption.long {
         walk_block_inlines(block, visit);
     }
+}
+
+impl SemanticDoc {
+    /// One projection row per semantic block and inline.
+    ///
+    /// The row records the Pandoc kind, the Torcular kind, the visual region
+    /// and the node's source span.  Extra facts (region, chars, table, figure,
+    /// note, citations) are listed so a consumer can see what Torcular adds
+    /// beyond the embedded Pandoc subset.
+    #[must_use]
+    pub fn projections(&self) -> Vec<PandocProjection> {
+        let mut out = Vec::new();
+        self.walk(&mut |node| match node {
+            NodeRef::Block(block) => out.push(PandocProjection {
+                node: block.id,
+                pandoc_kind: block_pandoc_kind(block.kind).to_string(),
+                semantic_kind: snake_case(&format!("{:?}", block.kind)),
+                visual_region: block.region,
+                source: self.spans.get(block.id).map(|span| span.source.clone()),
+                extras: block_extras(block),
+            }),
+            NodeRef::Inline(inline) => out.push(PandocProjection {
+                node: inline.id,
+                pandoc_kind: inline_pandoc_kind(inline.kind).to_string(),
+                semantic_kind: snake_case(&format!("{:?}", inline.kind)),
+                visual_region: inline.region,
+                source: self.spans.get(inline.id).map(|span| span.source.clone()),
+                extras: inline_extras(inline),
+            }),
+        });
+        out
+    }
+}
+
+fn block_pandoc_kind(kind: BlockKind) -> &'static str {
+    match kind {
+        BlockKind::RawPdf | BlockKind::Opaque => "raw_block",
+        BlockKind::Plain => "plain",
+        BlockKind::Para => "para",
+        BlockKind::LineBlock => "line_block",
+        BlockKind::CodeBlock => "code_block",
+        BlockKind::BlockQuote => "block_quote",
+        BlockKind::OrderedList => "ordered_list",
+        BlockKind::BulletList => "bullet_list",
+        BlockKind::DefinitionList => "definition_list",
+        BlockKind::Header => "header",
+        BlockKind::HorizontalRule => "horizontal_rule",
+        BlockKind::Table => "table",
+        BlockKind::Figure => "figure",
+        BlockKind::Div => "div",
+    }
+}
+
+fn inline_pandoc_kind(kind: InlineKind) -> &'static str {
+    match kind {
+        InlineKind::RawPdf | InlineKind::Opaque => "raw_inline",
+        InlineKind::Str => "str",
+        InlineKind::Emph => "emph",
+        InlineKind::Underline => "underline",
+        InlineKind::Strong => "strong",
+        InlineKind::Strikeout => "strikeout",
+        InlineKind::Superscript => "superscript",
+        InlineKind::Subscript => "subscript",
+        InlineKind::SmallCaps => "small_caps",
+        InlineKind::Quoted => "quoted",
+        InlineKind::Cite => "cite",
+        InlineKind::Code => "code",
+        InlineKind::Space => "space",
+        InlineKind::SoftBreak => "soft_break",
+        InlineKind::LineBreak => "line_break",
+        InlineKind::Math => "math",
+        InlineKind::Link => "link",
+        InlineKind::Image => "image",
+        InlineKind::Note => "note",
+        InlineKind::Span => "span",
+    }
+}
+
+fn block_extras(block: &Block) -> Vec<String> {
+    let mut extras = Vec::new();
+    if block.region.is_some() {
+        extras.push("region".to_string());
+    }
+    if !block.blocks.is_empty() {
+        extras.push("blocks".to_string());
+    }
+    if block.list.is_some() {
+        extras.push("list".to_string());
+    }
+    if block.table.is_some() {
+        extras.push("table".to_string());
+    }
+    if block.figure.is_some() {
+        extras.push("figure".to_string());
+    }
+    extras
+}
+
+fn inline_extras(inline: &Inline) -> Vec<String> {
+    let mut extras = Vec::new();
+    if inline.region.is_some() {
+        extras.push("region".to_string());
+    }
+    if inline.chars.is_some() {
+        extras.push("chars".to_string());
+    }
+    if !inline.blocks.is_empty() {
+        extras.push("blocks".to_string());
+    }
+    if !inline.citations.is_empty() {
+        extras.push("citations".to_string());
+    }
+    extras
+}
+
+fn snake_case(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 4);
+    for (index, ch) in name.chars().enumerate() {
+        if ch.is_uppercase() {
+            if index != 0 {
+                out.push('_');
+            }
+            out.extend(ch.to_lowercase());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
 }
