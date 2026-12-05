@@ -15,10 +15,7 @@
 pub mod attrs;
 pub mod grid;
 pub mod provider;
-#[cfg(feature = "translation-doc-ir")]
-pub mod doc_ir;
-#[cfg(feature = "translation-doc-ir")]
-pub mod legacy;
+pub mod source;
 pub mod geometry;
 #[cfg(feature = "display-adapter")]
 pub mod display;
@@ -32,12 +29,17 @@ pub mod visual;
 
 pub use attrs::Attrs;
 pub use grid::{grid_from_rules, CellBox, GridCell, TableGrid};
+pub use source::{
+    apply_cell_grids, apply_cell_grids_tracked, build_source_paragraphs, grid_from_rules_and_text,
+    protected_spans, CellSlotAssignment, SemClass, SourceGlyph, SourceLine, SourceLineSeed,
+    SourcePage, SourceParagraph, SourceRun, SourceSeg, SourceStyleSpan, SourceWord, SplitCells,
+};
 pub use provider::{MockZhProvider, PerturbationProvider, ShiftMockProvider, TranslationProvider};
 pub use geometry::{Affine, Point, Pt, Quad, Rect};
 pub use placement::{LinePlacement, UnitPlacement};
 pub use translate::{
-    LayoutBox, OverflowPolicy, Placeholder, PlaceholderKind, Policy, PolicyAction, TaggedText,
-    TransDoc, TransUnit, UnitId, UnitKind, UnitStatus,
+    ImportReport, LayoutBox, OverflowPolicy, Placeholder, PlaceholderKind, Policy, PolicyAction,
+    TaggedText, TargetPair, TransDoc, TransUnit, UnitId, UnitKind, UnitStatus,
 };
 #[cfg(feature = "display-adapter")]
 pub use display::visual_page_with_display;

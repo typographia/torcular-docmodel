@@ -11,8 +11,6 @@ rust-version = "1.88"
 default = ["layout-adapter"]
 layout-adapter = ["dep:torcular-layout"]
 display-adapter = ["layout-adapter", "dep:torcular-display"]
-# The translation DocIr/paragraph builders live here now; off by default.
-translation-doc-ir = ["layout-adapter"]
 
 [dependencies]
 serde = { version = "1", features = ["derive", "rc"] }
