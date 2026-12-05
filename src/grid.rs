@@ -100,6 +100,31 @@ pub struct TableGrid {
     pub cells: Vec<GridCell>,
 }
 
+impl TableGrid {
+    /// Fill in row/column indices from the cell geometry.  Rule-derived grids
+    /// already carry them; this is for structure-model imports whose JSON has
+    /// boxes but no grid positions.
+    pub fn index_cells(&mut self) {
+        const TOL: Coord = MICRO_POINTS_PER_POINT;
+        let mut tops: Vec<Coord> = self.cells.iter().map(|cell| cell.top).collect();
+        tops.sort_unstable_by(|a, b| b.cmp(a));
+        tops.dedup_by(|a, b| (*a - *b).abs() <= TOL);
+        let mut lefts: Vec<Coord> = self.cells.iter().map(|cell| cell.left).collect();
+        lefts.sort_unstable();
+        lefts.dedup_by(|a, b| (*a - *b).abs() <= TOL);
+        for cell in &mut self.cells {
+            cell.row = tops
+                .iter()
+                .position(|top| (top - cell.top).abs() <= TOL)
+                .unwrap_or(0) as u32;
+            cell.column = lefts
+                .iter()
+                .position(|left| (left - cell.left).abs() <= TOL)
+                .unwrap_or(0) as u32;
+        }
+    }
+}
+
 /// Derives a deterministic cell grid for a region from the page's vector
 /// rules: cluster horizontal and vertical rules that cross the region into
 /// distinct lines, then cell = rectangle between consecutive lines.  Returns
@@ -229,6 +254,41 @@ mod tests {
             .find(|cell| cell.row == 0 && cell.column == 0)
             .expect("top-left");
         assert_eq!((top_left.bottom, top_left.top), (20 * PT, 40 * PT));
+    }
+
+    #[test]
+    fn imported_cells_get_row_and_column_from_geometry() {
+        let mut grid = TableGrid {
+            region: Rect::new(0, 0, 100 * M, 40 * M),
+            cells: vec![
+                GridCell {
+                    left: 0,
+                    bottom: 20 * M,
+                    right: 50 * M,
+                    top: 40 * M,
+                    ..GridCell::default()
+                },
+                GridCell {
+                    left: 50 * M,
+                    bottom: 20 * M,
+                    right: 100 * M,
+                    top: 40 * M,
+                    ..GridCell::default()
+                },
+                GridCell {
+                    left: 0,
+                    bottom: 0,
+                    right: 50 * M,
+                    top: 20 * M,
+                    ..GridCell::default()
+                },
+            ],
+        };
+        grid.index_cells();
+        let mut positions: Vec<(u32, u32)> =
+            grid.cells.iter().map(|cell| (cell.row, cell.column)).collect();
+        positions.sort_unstable();
+        assert_eq!(positions, vec![(0, 0), (0, 1), (1, 0)]);
     }
 }
 

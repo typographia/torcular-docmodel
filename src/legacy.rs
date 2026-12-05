@@ -75,54 +75,97 @@ impl TransDoc {
         trans
     }
 
-    /// The full bridge: paragraph units, word slots AND table grids.
+    /// Split covered table paragraphs into cell units.
     ///
-    /// The grids are stored in page order on the TransDoc and every cell
-    /// paragraph's unit carries its row/column slot, so the write path can
-    /// reflow a cell without consulting the legacy paragraph list.
+    /// The split runs ONCE per page on the legacy paragraphs and lines, and
+    /// its output IS the Trans layer: each cell becomes its own unit (with
+    /// its page-wide id, cell slot and word slots), with the residual runs
+    /// left as a unit of their own.  The split paragraphs and realigned
+    /// lines are returned alongside, because the write path still needs the
+    /// line-rich SourceLine payload until unit lines exist.
     #[must_use]
-    pub fn from_doc_ir_with_lines_and_grids(
+    pub fn split_cell_units(
         ir: &DocIr,
         page_lines: &[Vec<Vec<SourceLine>>],
         grids_by_page: &[Vec<TableGrid>],
-        assignments: &[CellSlotAssignment],
-    ) -> Self {
-        let mut trans = Self::from_doc_ir_with_lines(ir, page_lines);
-        // Flatten the per-page grids; remember where each page starts so a
-        // page-local grid index can be rebased onto the document list.  The
-        // map is keyed by the page's own index (1-based on real documents),
-        // not by its position in the slice.
-        let mut page_offsets: std::collections::HashMap<u32, u32> =
-            std::collections::HashMap::with_capacity(grids_by_page.len());
-        let mut offset = 0u32;
-        for (page, grids) in ir.pages.iter().zip(grids_by_page) {
-            page_offsets.insert(page.index, offset);
-            offset += grids.len() as u32;
-            trans.grids.extend(grids.iter().cloned());
-        }
-        if assignments.is_empty() {
-            return trans;
-        }
-        let by_id: std::collections::HashMap<u32, CellSlotAssignment> = assignments
-            .iter()
-            .map(|assignment| (assignment.paragraph_id, *assignment))
-            .collect();
-        for unit in &mut trans.units {
-            let Some(assignment) = by_id.get(&unit.id) else {
-                continue;
+    ) -> SplitCells {
+        let mut all_grids: Vec<TableGrid> = Vec::new();
+        let mut out_paragraphs: Vec<Vec<Paragraph>> = Vec::with_capacity(ir.pages.len());
+        let mut out_lines: Vec<Vec<Vec<SourceLine>>> = Vec::with_capacity(ir.pages.len());
+        let mut units: Vec<TransUnit> = Vec::new();
+        for (page_position, page) in ir.pages.iter().enumerate() {
+            let grids = grids_by_page
+                .get(page_position)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let grid_base = all_grids.len() as u32;
+            all_grids.extend(grids.iter().cloned());
+            let lines_in = page_lines.get(page_position).cloned().unwrap_or_default();
+            let (paragraphs, lines, slots) = if grids.is_empty() {
+                (page.paragraphs.clone(), lines_in, Vec::new())
+            } else {
+                // Placeholder ids restart on every page, matching the write
+                // builder's per-page counter.
+                let mut next_placeholder = 0u32;
+                let ((paragraphs, lines), slots) = crate::doc_ir::apply_cell_grids_tracked(
+                    grids,
+                    page.paragraphs.clone(),
+                    lines_in,
+                    &mut next_placeholder,
+                );
+                (paragraphs, lines, slots)
             };
-            let base = page_offsets.get(&unit.page).copied().unwrap_or(0);
-            unit.cell = Some(CellSlot {
-                grid: base + assignment.grid,
-                row: assignment.row,
-                column: assignment.column,
-                row_span: assignment.row_span,
-                col_span: assignment.col_span,
-                header: assignment.header,
-            });
+            let by_id: std::collections::HashMap<u32, CellSlotAssignment> = slots
+                .iter()
+                .map(|assignment| (assignment.paragraph_id, *assignment))
+                .collect();
+            for (paragraph_position, paragraph) in paragraphs.iter().enumerate() {
+                let mut unit = unit_from_paragraph(ir, page.index, paragraph);
+                if let Some(lines) = lines.get(paragraph_position) {
+                    unit.word_slots = slots_for_lines(lines);
+                }
+                if let Some(assignment) = by_id.get(&paragraph.id) {
+                    unit.cell = Some(CellSlot {
+                        grid: grid_base + assignment.grid,
+                        row: assignment.row,
+                        column: assignment.column,
+                        row_span: assignment.row_span,
+                        col_span: assignment.col_span,
+                        header: assignment.header,
+                    });
+                }
+                units.push(unit);
+            }
+            out_paragraphs.push(paragraphs);
+            out_lines.push(lines);
         }
-        trans
+        SplitCells {
+            doc: TransDoc {
+                units,
+                grids: all_grids,
+                target_language: None,
+            },
+            paragraphs: out_paragraphs,
+            lines: out_lines,
+        }
     }
+}
+
+/// The output of [TransDoc::split_cell_units]: the authored units plus the
+/// split paragraphs and realigned source lines the write path consumes for
+/// one more step of the migration.
+#[derive(Clone, Debug, Default)]
+pub struct SplitCells {
+    pub doc: TransDoc,
+    pub paragraphs: Vec<Vec<Paragraph>>,
+    pub lines: Vec<Vec<Vec<SourceLine>>>,
+}
+
+fn slots_for_lines(lines: &[SourceLine]) -> Vec<Vec<WordSlot>> {
+    lines
+        .iter()
+        .map(|line| line.words.iter().map(word_slot).collect())
+        .collect()
 }
 
 fn word_slot(word: &SourceWord) -> WordSlot {
