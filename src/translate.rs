@@ -149,6 +149,30 @@ pub enum UnitStatus {
     Skipped,
 }
 
+/// Where a table-cell unit sits in its grid.  A cell unit is ONE
+/// translation unit covering the whole cell box, so the row/column position
+/// (and the merge span, when a structure model knows it) travels with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CellSlot {
+    /// Index into the page's grid list.
+    #[serde(default)]
+    pub grid: u32,
+    #[serde(default)]
+    pub row: u32,
+    #[serde(default)]
+    pub column: u32,
+    #[serde(default = "one_span")]
+    pub row_span: u32,
+    #[serde(default = "one_span")]
+    pub col_span: u32,
+    #[serde(default)]
+    pub header: bool,
+}
+
+fn one_span() -> u32 {
+    1
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TransUnit {
     pub id: UnitId,
@@ -174,6 +198,9 @@ pub struct TransUnit {
     /// Per source line, the word slots the translated tokens mirror.
     #[serde(default)]
     pub word_slots: Vec<Vec<WordSlot>>,
+    /// Set when this unit IS a table cell (one cell = one translation unit).
+    #[serde(default)]
+    pub cell: Option<CellSlot>,
     /// Heading breadcrumbs for translation chunking.
     #[serde(default)]
     pub breadcrumbs: Vec<String>,
@@ -185,5 +212,9 @@ pub struct TransUnit {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TransDoc {
     pub units: Vec<TransUnit>,
+    /// Table grids seen on the pages, in page order.  A cell unit's
+    /// CellSlot.grid indexes this list.
+    #[serde(default)]
+    pub grids: Vec<crate::grid::TableGrid>,
     pub target_language: Option<String>,
 }

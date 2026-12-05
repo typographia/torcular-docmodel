@@ -16,6 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 use torcular_layout::{Coord, LayoutPage, Rect, MICRO_POINTS_PER_POINT};
+pub use crate::grid::{grid_from_rules, CellBox, GridCell, TableGrid};
 pub use torcular_layout::PageRules;
 
 /// Semantic role of a paragraph, consumed by the typesetter and the
@@ -1666,123 +1667,6 @@ fn keep_symbol_char(ch: char) -> bool {
     )
 }
 
-/// One table cell rectangle, in page micro-points.  Produced by an external
-/// table-structure model (SLANet-plus via `tools/slanet-cells.py`); the
-/// engine never runs the model itself.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct CellBox {
-    pub left: Coord,
-    pub bottom: Coord,
-    pub right: Coord,
-    pub top: Coord,
-}
-
-impl CellBox {
-    fn contains_y(&self, y: Coord) -> bool {
-        y >= self.bottom && y <= self.top
-    }
-
-    fn as_rect(&self) -> Rect {
-        Rect {
-            left: self.left,
-            bottom: self.bottom,
-            right: self.right,
-            top: self.top,
-        }
-    }
-}
-
-/// Derives a deterministic cell grid for a region from the page's vector
-/// rules: cluster horizontal and vertical rules that cross the region into
-/// distinct lines, then cell = rectangle between consecutive lines.  Returns
-/// `None` unless the region carries at least a 2x2 grid of ≥4 cells — a
-/// single rule is decoration, not a table.
-pub fn grid_from_rules(region: Rect, rules: &PageRules) -> Option<TableGrid> {
-    const PT: Coord = MICRO_POINTS_PER_POINT;
-    let tol: Coord = PT / 2;
-    let width = region.right - region.left;
-    let height = region.top - region.bottom;
-    if width <= 0 || height <= 0 {
-        return None;
-    }
-    let mut xs: Vec<Coord> = Vec::new();
-    let mut ys: Vec<Coord> = Vec::new();
-    for &(x0, x1, y) in &rules.horizontal {
-        if y < region.bottom - tol || y > region.top + tol {
-            continue;
-        }
-        let overlap = x1.min(region.right) - x0.max(region.left);
-        if overlap * 5 < width * 2 {
-            continue;
-        }
-        ys.push(y);
-    }
-    for &(y0, y1, x) in &rules.vertical {
-        if x < region.left - tol || x > region.right + tol {
-            continue;
-        }
-        let overlap = y1.min(region.top) - y0.max(region.bottom);
-        if overlap * 5 < height * 2 {
-            continue;
-        }
-        xs.push(x);
-    }
-    if xs.len() < 2 || ys.len() < 2 {
-        return None;
-    }
-    // Cluster near-duplicate lines (double-drawn rules, 2-px borders).
-    let cluster = |values: &mut Vec<Coord>| -> Vec<Coord> {
-        values.sort_unstable();
-        let mut out: Vec<Coord> = Vec::new();
-        for value in values.iter().copied() {
-            match out.last_mut() {
-                Some(last) if value - *last <= PT => {
-                    *last = (*last + value) / 2;
-                }
-                _ => out.push(value),
-            }
-        }
-        out
-    };
-    let xs = cluster(&mut xs);
-    let ys = cluster(&mut ys);
-    if xs.len() < 2 || ys.len() < 2 {
-        return None;
-    }
-    let min_band: Coord = PT; // 1 pt
-    let mut cells: Vec<CellBox> = Vec::new();
-    for pair in xs.windows(2) {
-        let (left, right) = (pair[0], pair[1]);
-        if right - left < min_band {
-            continue;
-        }
-        for row in ys.windows(2) {
-            let (bottom, top) = (row[0], row[1]);
-            if top - bottom < min_band {
-                continue;
-            }
-            cells.push(CellBox {
-                left,
-                bottom,
-                right,
-                top,
-            });
-        }
-    }
-    if cells.len() < 4 {
-        return None;
-    }
-    Some(TableGrid {
-        region: Rect {
-            left: xs[0],
-            bottom: ys[0],
-            right: *xs.last().expect("non-empty"),
-            top: *ys.last().expect("non-empty"),
-        },
-        cells,
-    })
-}
-
 /// Deterministic grid for a table region: vector rules first; when the
 /// table is horizontal-rule-only (booktabs), column boundaries come from
 /// the text geometry — a vertical boundary exists where a ≥3 pt gap
@@ -1909,20 +1793,24 @@ pub fn grid_from_rules_and_text(
     xs.push(left);
     xs.extend(separators);
     xs.push(right);
-    let mut cells: Vec<CellBox> = Vec::new();
-    for pair in xs.windows(2) {
+    let bands = ys.len().saturating_sub(1);
+    let mut cells: Vec<GridCell> = Vec::new();
+    for (column, pair) in xs.windows(2).enumerate() {
         if pair[1] - pair[0] < PT {
             continue;
         }
-        for row in ys.windows(2) {
+        for (band, row) in ys.windows(2).enumerate() {
             if row[1] - row[0] < PT {
                 continue;
             }
-            cells.push(CellBox {
+            cells.push(GridCell {
                 left: pair[0],
                 bottom: row[0],
                 right: pair[1],
                 top: row[1],
+                row: (bands - 1 - band) as u32,
+                column: column as u32,
+                ..GridCell::default()
             });
         }
     }
@@ -1938,14 +1826,6 @@ pub fn grid_from_rules_and_text(
         },
         cells,
     })
-}
-
-/// One detected table: the region the structure model saw plus its cells,
-/// in page micro-points.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct TableGrid {
-    pub region: Rect,
-    pub cells: Vec<CellBox>,
 }
 
 /// Fraction of the paragraph region covered by the grid region.
@@ -1978,9 +1858,39 @@ pub fn apply_cell_grids(
     source_lines: Vec<Vec<SourceLine>>,
     next_placeholder_id: &mut u32,
 ) -> (Vec<Paragraph>, Vec<Vec<SourceLine>>) {
+    apply_cell_grids_tracked(grids, paragraphs, source_lines, next_placeholder_id).0
+}
+
+/// One cell paragraph produced by [`apply_cell_grids_tracked`]: the paragraph
+/// id plus where it sits in its grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CellSlotAssignment {
+    pub paragraph_id: u32,
+    /// Index into the grids slice passed in.
+    pub grid: u32,
+    pub row: u32,
+    pub column: u32,
+    pub row_span: u32,
+    pub col_span: u32,
+    pub header: bool,
+}
+
+/// The tracked form of [`apply_cell_grids`]: it also reports which grid cell
+/// each synthesized cell paragraph stands for, so the Trans layer can carry
+/// the row/column position on the unit.
+pub fn apply_cell_grids_tracked(
+    grids: &[TableGrid],
+    paragraphs: Vec<Paragraph>,
+    source_lines: Vec<Vec<SourceLine>>,
+    next_placeholder_id: &mut u32,
+) -> (
+    (Vec<Paragraph>, Vec<Vec<SourceLine>>),
+    Vec<CellSlotAssignment>,
+) {
     const PT: f64 = MICRO_POINTS_PER_POINT as f64;
+    let mut assignments: Vec<CellSlotAssignment> = Vec::new();
     if grids.is_empty() {
-        return (paragraphs, source_lines);
+        return ((paragraphs, source_lines), assignments);
     }
     let mut next_id = paragraphs
         .iter()
@@ -1990,9 +1900,10 @@ pub fn apply_cell_grids(
     let mut out_paragraphs: Vec<Paragraph> = Vec::with_capacity(paragraphs.len());
     let mut out_lines: Vec<Vec<SourceLine>> = Vec::with_capacity(source_lines.len());
     for (paragraph, lines) in paragraphs.into_iter().zip(source_lines) {
-        let Some(grid) = grids
+        let Some((grid_index, grid)) = grids
             .iter()
-            .find(|grid| overlap_fraction(&paragraph.region, &grid.region) >= 0.5)
+            .enumerate()
+            .find(|(_, grid)| overlap_fraction(&paragraph.region, &grid.region) >= 0.5)
         else {
             out_paragraphs.push(paragraph);
             out_lines.push(lines);
@@ -2233,6 +2144,16 @@ pub fn apply_cell_grids(
                 has_vertical_line: false,
                 cell: true,
             });
+            let grid_cell = grid.cells[index];
+            assignments.push(CellSlotAssignment {
+                paragraph_id: next_id,
+                grid: grid_index as u32,
+                row: grid_cell.row,
+                column: grid_cell.column,
+                row_span: grid_cell.row_span,
+                col_span: grid_cell.col_span,
+                header: grid_cell.header,
+            });
             next_id += 1;
             out_lines.push(cell_lines);
             replaced = true;
@@ -2390,7 +2311,7 @@ pub fn apply_cell_grids(
             out_lines.push(lines);
         }
     }
-    (out_paragraphs, out_lines)
+    ((out_paragraphs, out_lines), assignments)
 }
 
 /// [`build_paragraphs_full`] plus the cell-grid rewrite: table paragraphs
@@ -3886,6 +3807,7 @@ mod cell_grid_tests {
             bottom: (bottom * PT) as Coord,
             right: (right * PT) as Coord,
             top: (top * PT) as Coord,
+            ..CellBox::default()
         }
     }
 
@@ -3919,13 +3841,19 @@ mod cell_grid_tests {
             ),
         ];
         let mut next_placeholder = 0;
-        let (paragraphs, source_lines) = apply_cell_grids(
+        let ((paragraphs, source_lines), assignments) = apply_cell_grids_tracked(
             &[grid],
             vec![row_paragraph(7, rect(0.0, 0.0, 100.0, 40.0))],
             vec![lines],
             &mut next_placeholder,
         );
         assert_eq!(paragraphs.len(), 2, "merged cell + residual");
+        assert_eq!(assignments.len(), 1, "one cell paragraph, one slot");
+        let slot = &assignments[0];
+        assert_eq!(slot.paragraph_id, paragraphs[0].id);
+        assert_eq!((slot.grid, slot.row, slot.column), (0, 0, 0));
+        assert_eq!(slot.row_span, 1);
+        assert!(!slot.header);
         assert!(paragraphs[0].cell);
         assert!(!paragraphs[0].line_anchored);
         assert_eq!(

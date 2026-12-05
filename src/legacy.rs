@@ -5,12 +5,12 @@
 //! semantic/placement path can be compared and migrated paragraph by paragraph.
 
 use crate::doc_ir::{
-    DocIr, Paragraph, ParagraphStatus, Placeholder as LegacyPlaceholder, SegText as LegacySegText,
-    SemClass, SourceLine, SourceWord,
+    CellSlotAssignment, DocIr, Paragraph, ParagraphStatus, Placeholder as LegacyPlaceholder,
+    SegText as LegacySegText, SemClass, SourceLine, SourceWord, TableGrid,
 };
 use crate::translate::{
-    LayoutBox, OverflowPolicy, Placeholder, PlaceholderKind, Policy, PolicyAction, TaggedText,
-    TransDoc, TransUnit, UnitId, UnitKind, UnitStatus, WordGlyph, WordSlot,
+    CellSlot, LayoutBox, OverflowPolicy, Placeholder, PlaceholderKind, Policy, PolicyAction,
+    TaggedText, TransDoc, TransUnit, UnitId, UnitKind, UnitStatus, WordGlyph, WordSlot,
 };
 use crate::visual::{CharStyle, SourceRef, TextAlign, WritingMode};
 use torcular_layout::{LayoutPage, MICRO_POINTS_PER_POINT};
@@ -31,6 +31,7 @@ impl TransDoc {
         }
         Self {
             units,
+            grids: Vec::new(),
             target_language: None,
         }
     }
@@ -70,6 +71,55 @@ impl TransDoc {
                 }
                 index += 1;
             }
+        }
+        trans
+    }
+
+    /// The full bridge: paragraph units, word slots AND table grids.
+    ///
+    /// The grids are stored in page order on the TransDoc and every cell
+    /// paragraph's unit carries its row/column slot, so the write path can
+    /// reflow a cell without consulting the legacy paragraph list.
+    #[must_use]
+    pub fn from_doc_ir_with_lines_and_grids(
+        ir: &DocIr,
+        page_lines: &[Vec<Vec<SourceLine>>],
+        grids_by_page: &[Vec<TableGrid>],
+        assignments: &[CellSlotAssignment],
+    ) -> Self {
+        let mut trans = Self::from_doc_ir_with_lines(ir, page_lines);
+        // Flatten the per-page grids; remember where each page starts so a
+        // page-local grid index can be rebased onto the document list.  The
+        // map is keyed by the page's own index (1-based on real documents),
+        // not by its position in the slice.
+        let mut page_offsets: std::collections::HashMap<u32, u32> =
+            std::collections::HashMap::with_capacity(grids_by_page.len());
+        let mut offset = 0u32;
+        for (page, grids) in ir.pages.iter().zip(grids_by_page) {
+            page_offsets.insert(page.index, offset);
+            offset += grids.len() as u32;
+            trans.grids.extend(grids.iter().cloned());
+        }
+        if assignments.is_empty() {
+            return trans;
+        }
+        let by_id: std::collections::HashMap<u32, CellSlotAssignment> = assignments
+            .iter()
+            .map(|assignment| (assignment.paragraph_id, *assignment))
+            .collect();
+        for unit in &mut trans.units {
+            let Some(assignment) = by_id.get(&unit.id) else {
+                continue;
+            };
+            let base = page_offsets.get(&unit.page).copied().unwrap_or(0);
+            unit.cell = Some(CellSlot {
+                grid: base + assignment.grid,
+                row: assignment.row,
+                column: assignment.column,
+                row_span: assignment.row_span,
+                col_span: assignment.col_span,
+                header: assignment.header,
+            });
         }
         trans
     }
@@ -133,6 +183,7 @@ fn unit_from_paragraph(ir: &DocIr, page: u32, paragraph: &Paragraph) -> TransUni
             ..SourceRef::default()
         }],
         word_slots: Vec::new(),
+        cell: None,
         breadcrumbs: Vec::new(),
         token_estimate: None,
     }

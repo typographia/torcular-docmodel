@@ -44,6 +44,7 @@ impl TransDoc {
         }
         Self {
             units,
+            grids: Vec::new(),
             target_language: None,
         }
     }
@@ -209,6 +210,7 @@ fn push_unit(
         policy,
         provenance: vec![region.source.clone()],
         word_slots: Vec::new(),
+        cell: None,
         breadcrumbs: Vec::new(),
         token_estimate: None,
     };

@@ -13,6 +13,7 @@
 //! placements plus the original source refs.
 
 pub mod attrs;
+pub mod grid;
 #[cfg(feature = "translation-doc-ir")]
 pub mod doc_ir;
 #[cfg(feature = "translation-doc-ir")]
@@ -29,6 +30,7 @@ pub mod units;
 pub mod visual;
 
 pub use attrs::Attrs;
+pub use grid::{grid_from_rules, CellBox, GridCell, TableGrid};
 pub use geometry::{Affine, Point, Pt, Quad, Rect};
 pub use placement::{LinePlacement, UnitPlacement};
 pub use translate::{
@@ -199,6 +201,7 @@ mod tests {
             policy: Policy::default(),
             provenance: Vec::new(),
             word_slots: Vec::new(),
+            cell: None,
             breadcrumbs: Vec::new(),
             token_estimate: None,
         };

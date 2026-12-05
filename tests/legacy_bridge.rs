@@ -119,3 +119,75 @@ fn layout_page_can_be_built_and_exposed_as_units() {
         .any(|unit| unit.source.plain.contains('A')));
 }
 
+#[test]
+fn cell_paragraphs_carry_their_grid_slot_onto_the_unit() {
+    use torcular_docmodel::doc_ir::{CellSlotAssignment, GridCell, TableGrid};
+
+    let mut cell_paragraph = paragraph(9, SemClass::Table, SegText::plain("Total"), None);
+    cell_paragraph.cell = true;
+    let grid = TableGrid {
+        region: Rect::new(0, 0, 100 * M, 50 * M),
+        cells: vec![GridCell {
+            left: 0,
+            bottom: 0,
+            right: 100 * M,
+            top: 50 * M,
+            row: 1,
+            column: 2,
+            row_span: 1,
+            col_span: 2,
+            header: true,
+        }],
+    };
+    let ir = DocIr {
+        pages: vec![SemPage {
+            index: 1,
+            size: [612 * M, 792 * M],
+            paragraphs: vec![cell_paragraph],
+        }],
+        styles: Vec::new(),
+    };
+    let assignments = vec![CellSlotAssignment {
+        paragraph_id: 9,
+        grid: 0,
+        row: 1,
+        column: 2,
+        row_span: 1,
+        col_span: 2,
+        header: true,
+    }];
+    let trans = TransDoc::from_doc_ir_with_lines_and_grids(
+        &ir,
+        &[vec![Vec::new()]],
+        &[vec![grid]],
+        &assignments,
+    );
+    assert_eq!(trans.grids.len(), 1, "the page grid travels on the TransDoc");
+    let slot = trans.units[0].cell.expect("cell unit carries its slot");
+    assert_eq!(
+        (slot.grid, slot.row, slot.column, slot.row_span, slot.col_span, slot.header),
+        (0, 1, 2, 1, 2, true)
+    );
+}
+
+#[test]
+fn plain_units_have_no_cell_slot() {
+    let ir = DocIr {
+        pages: vec![SemPage {
+            index: 1,
+            size: [612 * M, 792 * M],
+            paragraphs: vec![paragraph(3, SemClass::Body, SegText::plain("Body"), None)],
+        }],
+        styles: Vec::new(),
+    };
+    let trans = TransDoc::from_doc_ir_with_lines_and_grids(
+        &ir,
+        &[vec![Vec::new()]],
+        &[Vec::new()],
+        &[],
+    );
+    assert!(trans.units[0].cell.is_none());
+    assert!(trans.grids.is_empty());
+}
+
+
