@@ -21,6 +21,8 @@ core page/text model.
 - TransDoc: units, tagged source, placeholders, policy and layout constraints.
   `TransDoc::from_semantic` projects every translatable semantic block (including
   table cells and figure captions) into a unit that keeps the NodeId, region id,
-  tagged source, placeholders and layout box.
+  tagged source, placeholders and layout box.  The legacy translation builders
+  (`build_paragraphs*`, table grids, page pairs, perturbation providers) live in
+  `docmodel::doc_ir` behind the `translation-doc-ir` feature.
 
 Licensed under MIT OR Apache-2.0.
