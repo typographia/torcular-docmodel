@@ -16,6 +16,10 @@ use torcular_layout::{Coord, MICRO_POINTS_PER_POINT};
 /// A whole-document analysis result.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LayoutAnalysis {
+    /// Who produced the analysis ("ppocr", "slanet", "torcular-heuristic",
+    /// ...); free-form, informational.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub producer: Option<String>,
     #[serde(default)]
     pub pages: Vec<AnalyzedPage>,
 }
@@ -41,6 +45,9 @@ pub struct AnalyzedRegion {
     /// Reading order (lower first); optional.
     #[serde(default)]
     pub order: Option<u32>,
+    /// Detector confidence in [0, 1]; optional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f64>,
 }
 
 /// One detected table and its cells.
@@ -159,27 +166,53 @@ impl AnalyzedPage {
 pub fn class_for_label(label: &str) -> Option<SemClass> {
     let label = label.trim().to_ascii_lowercase().replace(['-', ' '], "_");
     match label.as_str() {
-        "text" | "plain_text" | "paragraph" | "abstract" | "content" | "text_block" => {
-            Some(SemClass::Body)
-        }
-        "title" | "doc_title" | "paragraph_title" | "heading" | "section_title" => {
-            Some(SemClass::Heading)
-        }
-        "caption" | "figure_title" | "table_title" | "figure_caption" | "table_caption" => {
+        // Generic / PP-Structure / PubLayNet / DocLayNet / MinerU prose labels.
+        "text" | "plain_text" | "paragraph" | "abstract" | "content" | "text_block"
+        | "text_level_0" => Some(SemClass::Body),
+        "title" | "doc_title" | "paragraph_title" | "heading" | "section_title"
+        | "section_header" => Some(SemClass::Heading),
+        "caption" | "figure_title" | "table_title" | "figure_caption" | "table_caption"
+        | "image_caption" | "code_caption" | "table_footnote" | "code_footnote" => {
             Some(SemClass::Caption)
         }
         "header" | "page_header" => Some(SemClass::Header),
-        "footer" | "page_footer" | "number" | "page_number" | "footnote" => {
+        "footer" | "page_footer" | "number" | "page_number" | "aside_text" => {
             Some(SemClass::Footer)
         }
-        "reference" => Some(SemClass::Reference),
-        "equation" | "formula" | "formula_number" => Some(SemClass::Formula),
-        "list" | "list_item" => Some(SemClass::ListItem),
-        "code" => Some(SemClass::Code),
-        "figure" | "image" | "chart" | "seal" | "header_image" | "footer_image" => {
-            Some(SemClass::Abandon)
+        "footnote" | "page_footnote" => Some(SemClass::Footnote),
+        "reference" | "ref_text" | "reference_list" => Some(SemClass::Reference),
+        "equation" | "formula" | "formula_number" | "interline_equation" => {
+            Some(SemClass::Formula)
         }
+        "list" | "list_item" | "list_item_body" => Some(SemClass::ListItem),
+        "code" | "algorithm" => Some(SemClass::Code),
+        "figure" | "picture" | "image" | "chart" | "seal" | "header_image"
+        | "footer_image" => Some(SemClass::Abandon),
+        // A table region is consumed by the cell split, not by classification.
         _ => None,
+    }
+}
+
+/// The canonical label for a source class (the inverse of
+/// [`class_for_label`] for the labels the heuristic analyzer emits).
+///
+/// `Table` maps to "table", which [`class_for_label`] deliberately maps back
+/// to None: a whole-table region is never a classification target.
+#[must_use]
+pub fn label_for_class(class: SemClass) -> &'static str {
+    match class {
+        SemClass::Body | SemClass::TableCell => "text",
+        SemClass::Heading => "title",
+        SemClass::Caption => "caption",
+        SemClass::Footnote => "footnote",
+        SemClass::Header => "header",
+        SemClass::Footer => "footer",
+        SemClass::Formula => "equation",
+        SemClass::Table => "table",
+        SemClass::ListItem => "list_item",
+        SemClass::Reference => "reference",
+        SemClass::Code => "code",
+        SemClass::Abandon => "figure",
     }
 }
 
@@ -243,3 +276,84 @@ fn analyzed_table_grid(table: &AnalyzedTable) -> Option<TableGrid> {
     }
     Some(grid)
 }
+
+/// The engine's own rule-based analysis, expressed in the same shape as a
+/// detector's result.  This is what the write pass falls back to when no
+/// external analysis covers a page, so heuristics and detectors share one
+/// merge/apply path instead of two parallel pipelines.
+pub mod heuristic {
+    use super::{
+        label_for_class, paragraph_bbox_pt, AnalyzedPage, AnalyzedRegion, AnalyzedTable, SemClass,
+    };
+    use crate::grid::TableGrid;
+    use crate::source::{grid_from_rules_and_text, SourcePage};
+    use torcular_layout::{PageRules, MICRO_POINTS_PER_POINT};
+
+    /// The producer tag written on heuristic results.
+    pub const PRODUCER: &str = "torcular-heuristic";
+
+    /// Classify a page's paragraphs and derive rule-based tables.
+    #[must_use]
+    pub fn analyze_page(page: &SourcePage, rules: &PageRules) -> AnalyzedPage {
+        let mut regions = Vec::with_capacity(page.paragraphs.len());
+        let mut tables = Vec::new();
+        for (index, (paragraph, lines)) in page.paragraphs.iter().zip(&page.lines).enumerate() {
+            if matches!(paragraph.class, SemClass::Table | SemClass::TableCell) {
+                continue;
+            }
+            regions.push(AnalyzedRegion {
+                label: label_for_class(paragraph.class).to_string(),
+                bbox: paragraph_bbox_pt(paragraph),
+                order: Some(index as u32),
+                confidence: None,
+            });
+            if lines.len() < 2
+                || matches!(
+                    paragraph.class,
+                    SemClass::Abandon | SemClass::Formula | SemClass::Header | SemClass::Footer
+                )
+            {
+                continue;
+            }
+            if let Some(grid) = grid_from_rules_and_text(paragraph.region, rules, lines) {
+                tables.push(analyzed_table(&grid));
+            }
+        }
+        AnalyzedPage {
+            page: Some(page.index),
+            regions,
+            tables,
+        }
+    }
+
+    fn analyzed_table(grid: &TableGrid) -> AnalyzedTable {
+        let pt = MICRO_POINTS_PER_POINT as f64;
+        let to_pt = |value: i64| value as f64 / pt;
+        AnalyzedTable {
+            bbox: [
+                to_pt(grid.region.left),
+                to_pt(grid.region.bottom),
+                to_pt(grid.region.right),
+                to_pt(grid.region.top),
+            ],
+            cells: grid
+                .cells
+                .iter()
+                .map(|cell| super::AnalyzedCell {
+                    bbox: [
+                        to_pt(cell.left),
+                        to_pt(cell.bottom),
+                        to_pt(cell.right),
+                        to_pt(cell.top),
+                    ],
+                    row: Some(cell.row),
+                    column: Some(cell.column),
+                    row_span: cell.row_span,
+                    col_span: cell.col_span,
+                    header: cell.header,
+                })
+                .collect(),
+        }
+    }
+}
+

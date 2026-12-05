@@ -1,9 +1,10 @@
 //! External layout analysis import: the seam PP-OCR/PP-Structure feeds.
 
-use torcular_docmodel::analysis::class_for_label;
+use torcular_docmodel::analysis::{class_for_label, heuristic, label_for_class};
 use torcular_docmodel::{
-    LayoutAnalysis, SemClass, SourceLine, SourcePage, SourceParagraph,
+    LayoutAnalysis, SemClass, SourceLine, SourcePage, SourceParagraph, SourceRun,
 };
+use torcular_layout::PageRules;
 use torcular_layout::{Rect, MICRO_POINTS_PER_POINT};
 
 const M: i64 = MICRO_POINTS_PER_POINT;
@@ -115,3 +116,103 @@ fn analysis_overrides_classes_and_reading_order() {
     assert_eq!(page.lines[0][0].text, "Title");
     assert_eq!(page.lines[1][0].text, "Body A");
 }
+
+#[test]
+fn labels_round_trip_for_every_classifiable_region() {
+    let classes = [
+        SemClass::Body,
+        SemClass::Heading,
+        SemClass::Caption,
+        SemClass::Footnote,
+        SemClass::Header,
+        SemClass::Footer,
+        SemClass::Formula,
+        SemClass::ListItem,
+        SemClass::Reference,
+        SemClass::Code,
+        SemClass::Abandon,
+    ];
+    for class in classes {
+        assert_eq!(
+            class_for_label(label_for_class(class)),
+            Some(class),
+            "round trip for {class:?}"
+        );
+    }
+    // DocLayNet / MinerU spellings land on the same classes.
+    assert_eq!(class_for_label("page-footer"), Some(SemClass::Footer));
+    assert_eq!(class_for_label("section_header"), Some(SemClass::Heading));
+    assert_eq!(class_for_label("picture"), Some(SemClass::Abandon));
+    assert_eq!(class_for_label("aside_text"), Some(SemClass::Footer));
+    assert_eq!(class_for_label("ref_text"), Some(SemClass::Reference));
+    assert_eq!(class_for_label("table_footnote"), Some(SemClass::Caption));
+    assert_eq!(class_for_label("page_footnote"), Some(SemClass::Footnote));
+}
+
+fn run(text: &str, x: f64, advance: f64) -> SourceRun {
+    SourceRun {
+        text: text.to_string(),
+        x_pt: x,
+        advance_pt: advance,
+        size_pt: 10.0,
+        baseline_pt: 0.0,
+        font: "Helvetica".into(),
+        glyphs: Vec::new(),
+        fill_rgb: [0, 0, 0],
+        italic_angle_deg: 0.0,
+    }
+}
+
+#[test]
+fn heuristic_analysis_labels_paragraphs_and_derives_rule_tables() {
+    let mut lines = Vec::new();
+    for (baseline, left, right) in [(30.0, "Header", "A"), (10.0, "First", "second")] {
+        let mut line = line(left, baseline as i64);
+        line.text = format!("{left} {right}");
+        line.runs_typography = vec![
+            run(left, 4.0, 20.0),
+            run(right, 60.0, 25.0),
+        ];
+        lines.push(line);
+    }
+    let page = SourcePage {
+        index: 1,
+        size: [612 * M, 792 * M],
+        paragraphs: vec![SourceParagraph {
+            id: 0,
+            region: Rect::new(0, 0, 100 * M, 40 * M),
+            size_pt: 10.0,
+            class: SemClass::Body,
+            text: "Header A First second".into(),
+            line_anchored: true,
+            has_vertical_line: false,
+        }],
+        lines: vec![lines],
+    };
+    let rules = PageRules {
+        horizontal: vec![
+            (0, 100 * M, 0),
+            (0, 100 * M, 20 * M),
+            (0, 100 * M, 40 * M),
+        ],
+        vertical: vec![
+            (0, 40 * M, 0),
+            (0, 40 * M, 50 * M),
+            (0, 40 * M, 100 * M),
+        ],
+    };
+    let analyzed = heuristic::analyze_page(&page, &rules);
+    assert_eq!(analyzed.page, Some(1));
+    assert_eq!(analyzed.regions.len(), 1);
+    assert_eq!(analyzed.regions[0].label, "text");
+    assert_eq!(analyzed.regions[0].order, Some(0));
+    assert_eq!(analyzed.tables.len(), 1, "the ruled 2x2 table is found");
+    let grids = analyzed.table_grids();
+    assert_eq!(grids.len(), 1);
+    assert_eq!(grids[0].cells.len(), 4);
+    let mut positions: Vec<(u32, u32)> =
+        grids[0].cells.iter().map(|cell| (cell.row, cell.column)).collect();
+    positions.sort_unstable();
+    assert_eq!(positions, vec![(0, 0), (0, 1), (1, 0), (1, 1)]);
+}
+
