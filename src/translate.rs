@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::geometry::{Affine, Pt, Rect};
+use crate::provider::TranslationProvider;
 use crate::semantic::NodeId;
 use crate::visual::{CharStyle, RegionId, SourceRef, StyleSpan, TextAlign, WritingMode};
 
@@ -76,6 +77,32 @@ pub struct WordSlot {
     /// The word spans more than one style; it cannot be a single styled token.
     pub mixed: bool,
     pub glyphs: Vec<WordGlyph>,
+}
+
+/// One explicit source→target pair from the staged translation chain,
+/// keyed by unit id.  The source is carried for verification only.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TargetPair {
+    pub id: UnitId,
+    #[serde(default)]
+    pub source: String,
+    pub target: String,
+}
+
+/// What [`TransDoc::import_targets`] accepted, skipped or never saw.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ImportReport {
+    /// Units that received their target.
+    pub applied: usize,
+    /// Translatable units with no target in the file (or an empty one).
+    pub missing: usize,
+    /// Pair ids that matched no unit.
+    pub unknown_ids: Vec<UnitId>,
+    /// Units left untranslated because their text carries placeholders: an
+    /// explicit string cannot be split around them without an alignment.
+    pub placeholder_skipped: Vec<UnitId>,
+    /// Pairs that named a unit the policy does not translate.
+    pub policy_skipped: usize,
 }
 
 /// Text in translation order, plus style spans and non-text placeholders.
@@ -365,6 +392,145 @@ impl TransDoc {
         }
         count
     }
+
+    /// Apply a translation provider to every translatable unit.
+    ///
+    /// Text is translated segment by segment around the unit's placeholders
+    /// (formulas, citations), so the provider never sees placeholder text and
+    /// the keys match the legacy per-segment scheme.  Overflow continuation
+    /// units already hold their remainder and are left alone.
+    pub fn translate(&mut self, provider: &mut dyn TranslationProvider) {
+        let continuation_units: std::collections::HashSet<UnitId> =
+            self.pairs.iter().map(|pair| pair.continuation).collect();
+        for unit in &mut self.units {
+            if continuation_units.contains(&unit.id) {
+                continue;
+            }
+            if !translatable_kind(unit.kind) || unit.source.plain.trim().is_empty() {
+                unit.status = UnitStatus::Skipped;
+                continue;
+            }
+            let (plain, placeholders) = translate_tagged(provider, unit.id, &unit.source);
+            if plain.trim().is_empty() {
+                unit.status = UnitStatus::Skipped;
+            } else {
+                unit.target = Some(TaggedText {
+                    plain,
+                    spans: Vec::new(),
+                    placeholders,
+                });
+                unit.status = UnitStatus::Translated;
+            }
+        }
+    }
+
+    /// Import explicit targets keyed by unit id (the pairs stage).
+    ///
+    /// Mirrors the legacy paragraph import: policy-skipped units, missing or
+    /// empty targets, and units carrying placeholders (an explicit string
+    /// cannot be split around them) are reported and left untranslated.
+    pub fn import_targets(&mut self, pairs: &[TargetPair]) -> ImportReport {
+        use std::collections::{HashMap, HashSet};
+        let by_id: HashMap<UnitId, &TargetPair> = pairs.iter().map(|pair| (pair.id, pair)).collect();
+        let mut report = ImportReport::default();
+        let mut seen: HashSet<UnitId> = HashSet::new();
+        for unit in &mut self.units {
+            seen.insert(unit.id);
+            if !translatable_kind(unit.kind) {
+                unit.status = UnitStatus::Skipped;
+                if by_id.contains_key(&unit.id) {
+                    report.policy_skipped += 1;
+                }
+                continue;
+            }
+            if unit.source.plain.trim().is_empty() {
+                unit.status = UnitStatus::Skipped;
+                report.missing += 1;
+                continue;
+            }
+            let Some(pair) = by_id.get(&unit.id).copied() else {
+                unit.status = UnitStatus::Skipped;
+                report.missing += 1;
+                continue;
+            };
+            if pair.target.trim().is_empty() {
+                unit.status = UnitStatus::Skipped;
+                report.missing += 1;
+                continue;
+            }
+            if !unit.source.placeholders.is_empty() {
+                unit.status = UnitStatus::Skipped;
+                report.placeholder_skipped.push(unit.id);
+                continue;
+            }
+            unit.target = Some(TaggedText {
+                plain: pair.target.clone(),
+                ..TaggedText::default()
+            });
+            unit.status = UnitStatus::Translated;
+            report.applied += 1;
+        }
+        report.unknown_ids = pairs
+            .iter()
+            .filter(|pair| !seen.contains(&pair.id))
+            .map(|pair| pair.id)
+            .collect();
+        report
+    }
+}
+
+fn translatable_kind(kind: UnitKind) -> bool {
+    matches!(
+        kind,
+        UnitKind::Paragraph
+            | UnitKind::Heading
+            | UnitKind::Caption
+            | UnitKind::Footnote
+            | UnitKind::ListItem
+            | UnitKind::Reference
+            | UnitKind::TableCell
+    )
+}
+
+/// Translate one tagged text around its placeholders.
+fn translate_tagged(
+    provider: &mut dyn TranslationProvider,
+    id: UnitId,
+    source: &TaggedText,
+) -> (String, Vec<Placeholder>) {
+    let chars: Vec<char> = source.plain.chars().collect();
+    let mut ordered: Vec<Placeholder> = source.placeholders.clone();
+    ordered.sort_by_key(|placeholder| placeholder.offset);
+    let mut out = String::new();
+    let mut placeholders: Vec<Placeholder> = Vec::with_capacity(ordered.len());
+    let mut cursor = 0usize;
+    let mut text_runs = 0u32;
+    let mut placeholders_seen = 0u32;
+    for placeholder in ordered {
+        let start = (placeholder.offset as usize).min(chars.len()).max(cursor);
+        if start > cursor {
+            let segment: String = chars[cursor..start].iter().collect();
+            let key = id
+                .wrapping_mul(16)
+                .wrapping_add(text_runs.wrapping_add(placeholders_seen));
+            out.push_str(&provider.translate(key, &segment));
+            text_runs += 1;
+        }
+        placeholders.push(Placeholder {
+            offset: out.chars().count() as u32,
+            ..placeholder
+        });
+        placeholders_seen += 1;
+        cursor = start;
+    }
+    if cursor < chars.len() {
+        let segment: String = chars[cursor..].iter().collect();
+        let key = id
+            .wrapping_mul(16)
+            .wrapping_add(text_runs.wrapping_add(placeholders_seen));
+        out.push_str(&provider.translate(key, &segment));
+    }
+    (out, placeholders)
 }
 
 /// Terminal punctuation: a paragraph whose last prose char carries one of

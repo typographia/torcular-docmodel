@@ -48,34 +48,6 @@ impl TransDoc {
         Self::from_doc_ir(&DocIr::from_layout_pages(pages, heights_pt))
     }
 
-    /// Attach the per-line word slots to the units built by this bridge.
-    ///
-    /// The source lines stay beside the paragraph in the legacy plan; this
-    /// copies only the word-slot data into the Trans layer.
-    #[must_use]
-    pub fn from_doc_ir_with_lines(
-        ir: &DocIr,
-        page_lines: &[Vec<Vec<SourceLine>>],
-    ) -> Self {
-        let mut trans = Self::from_doc_ir(ir);
-        let mut index = 0usize;
-        for (page_index, page) in ir.pages.iter().enumerate() {
-            for paragraph_index in 0..page.paragraphs.len() {
-                if let Some(lines) = page_lines
-                    .get(page_index)
-                    .and_then(|paragraphs| paragraphs.get(paragraph_index))
-                {
-                    trans.units[index].word_slots = lines
-                        .iter()
-                        .map(|line| line.words.iter().map(word_slot).collect())
-                        .collect();
-                }
-                index += 1;
-            }
-        }
-        trans
-    }
-
     /// Split covered table paragraphs into cell units.
     ///
     /// The split runs ONCE per page on the legacy paragraphs and lines, and
@@ -152,33 +124,6 @@ impl TransDoc {
         }
     }
 
-    /// Refresh unit targets and status from the legacy paragraphs.
-    ///
-    /// Until translation is applied to the units themselves, the paragraph
-    /// list remains the carrier of the translated text; this copies it over
-    /// so continuation detection and staged inventories see it.  Continuation
-    /// units (which have no paragraph) are left untouched.
-    pub fn sync_targets(&mut self, ir: &DocIr) {
-        let by_id: std::collections::HashMap<u32, &Paragraph> = ir
-            .pages
-            .iter()
-            .flat_map(|page| page.paragraphs.iter())
-            .map(|paragraph| (paragraph.id, paragraph))
-            .collect();
-        for unit in &mut self.units {
-            let Some(paragraph) = by_id.get(&unit.id) else {
-                continue;
-            };
-            unit.target = paragraph.translation.as_ref().map(tagged_text);
-            unit.status = match paragraph.status {
-                ParagraphStatus::Pending => UnitStatus::Pending,
-                ParagraphStatus::Translated | ParagraphStatus::OverflowContinued => {
-                    UnitStatus::Translated
-                }
-                ParagraphStatus::Untranslated => UnitStatus::Skipped,
-            };
-        }
-    }
 }
 
 /// The output of [TransDoc::split_cell_units]: the authored units plus the

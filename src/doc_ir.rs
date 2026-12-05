@@ -2383,134 +2383,6 @@ impl DocIr {
         Self { pages: out, styles }
     }
 
-    /// Applies a translation provider to every paragraph the default policy
-    /// translates (body, heading, caption, footnote, list, reference — not
-    /// headers/footers/formulas/tables/abandon).  Empty source paragraphs are
-    /// marked untranslated.
-    pub fn apply_translation(&mut self, provider: &mut dyn TranslationProvider) {
-        for page in &mut self.pages {
-            for paragraph in &mut page.paragraphs {
-                // A cell paragraph (SemClass::TableCell) IS the translation
-                // unit; a whole Table paragraph is not.
-                if !matches!(
-                    paragraph.class,
-                    SemClass::Body
-                        | SemClass::Heading
-                        | SemClass::Caption
-                        | SemClass::Footnote
-                        | SemClass::ListItem
-                        | SemClass::Reference
-                        | SemClass::TableCell
-                ) {
-                    paragraph.status = ParagraphStatus::Untranslated;
-                    continue;
-                }
-                let source = paragraph.text.translatable_text();
-                if source.trim().is_empty() {
-                    paragraph.status = ParagraphStatus::Untranslated;
-                    continue;
-                }
-                // Translate the Text segments individually; placeholders pass
-                // through untouched so citations survive verbatim.
-                let mut translated_segments = Vec::with_capacity(paragraph.text.segments.len());
-                let mut any_translation = false;
-                for (segment_index, segment) in paragraph.text.segments.iter().enumerate() {
-                    match segment {
-                        Seg::Text(text) => {
-                            let key = paragraph
-                                .id
-                                .wrapping_mul(16)
-                                .wrapping_add(segment_index as u32);
-                            let translated = provider.translate(key, text);
-                            if !translated.trim().is_empty() {
-                                any_translation = true;
-                            }
-                            translated_segments.push(Seg::Text(translated));
-                        }
-                        Seg::Placeholder(placeholder) => {
-                            translated_segments.push(Seg::Placeholder(placeholder.clone()));
-                        }
-                    }
-                }
-                if any_translation {
-                    paragraph.translation = Some(SegText {
-                        segments: translated_segments,
-                    });
-                    paragraph.status = ParagraphStatus::Translated;
-                } else {
-                    paragraph.status = ParagraphStatus::Untranslated;
-                }
-            }
-        }
-    }
-
-    /// Apply an explicit paragraph→target file, the "import pairs" stage of
-    /// the translation chain.  Unlike the provider path this preserves the
-    /// paragraph's placeholders by refusing to replace a segmented source
-    /// with one flat string; those paragraphs are reported and stay
-    /// untranslated.
-    pub fn apply_translation_pairs(&mut self, pairs: &[ParagraphPair]) -> PairImportReport {
-        use std::collections::{HashMap, HashSet};
-        let by_id: HashMap<u32, &ParagraphPair> = pairs.iter().map(|p| (p.id, p)).collect();
-        let mut report = PairImportReport::default();
-        let mut seen: HashSet<u32> = HashSet::new();
-        for page in &mut self.pages {
-            for paragraph in &mut page.paragraphs {
-                seen.insert(paragraph.id);
-                let translatable = matches!(
-                    paragraph.class,
-                    SemClass::Body
-                        | SemClass::Heading
-                        | SemClass::Caption
-                        | SemClass::Footnote
-                        | SemClass::ListItem
-                        | SemClass::Reference
-                        | SemClass::TableCell
-                );
-                if !translatable {
-                    paragraph.status = ParagraphStatus::Untranslated;
-                    if by_id.contains_key(&paragraph.id) {
-                        report.policy_skipped += 1;
-                    }
-                    continue;
-                }
-                if paragraph.text.translatable_text().trim().is_empty() {
-                    paragraph.status = ParagraphStatus::Untranslated;
-                    report.missing += 1;
-                    continue;
-                }
-                let Some(pair) = by_id.get(&paragraph.id).copied() else {
-                    paragraph.status = ParagraphStatus::Untranslated;
-                    report.missing += 1;
-                    continue;
-                };
-                if pair.target.trim().is_empty() {
-                    paragraph.status = ParagraphStatus::Untranslated;
-                    report.missing += 1;
-                    continue;
-                }
-                if paragraph
-                    .text
-                    .segments
-                    .iter()
-                    .any(|segment| matches!(segment, Seg::Placeholder(_)))
-                {
-                    paragraph.status = ParagraphStatus::Untranslated;
-                    report.placeholder_skipped.push(paragraph.id);
-                    continue;
-                }
-                paragraph.translation = Some(SegText::plain(pair.target.clone()));
-                paragraph.status = ParagraphStatus::Translated;
-                report.applied += 1;
-            }
-        }
-        report.unknown_ids = pairs
-            .iter()
-            .filter(|pair| !seen.contains(&pair.id))
-            .map(|pair| pair.id)
-            .collect();
-        report
-    }
 
     /// The association records for the current state (pair indices are
     /// 1:1 with source pages until an overflow pass re-flows them).
@@ -2531,33 +2403,11 @@ impl DocIr {
     }
 }
 
-/// One explicit source→target pair from the staged translation chain,
-/// keyed by Paragraph::id.  The source is carried for verification only.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct ParagraphPair {
-    pub id: u32,
-    #[serde(default)]
-    pub source: String,
-    pub target: String,
-}
 
-/// What DocIr::apply_translation_pairs accepted, skipped or never saw.
-#[derive(Clone, Debug, Default, Serialize)]
-pub struct PairImportReport {
-    /// Paragraphs that received their target.
-    pub applied: usize,
-    /// Translatable paragraphs with no target in the file (or an empty one).
-    pub missing: usize,
-    /// Pair ids that matched no paragraph.
-    pub unknown_ids: Vec<u32>,
-    /// Paragraphs left untranslated because their text carries placeholder
-    /// segments (formulas/citations): an explicit string cannot be split
-    /// around them without an alignment, so the source is re-emitted.
-    pub placeholder_skipped: Vec<u32>,
-    /// Pairs that named a paragraph the translation policy does not translate
-    /// (header/footer/formula/code/abandon).
-    pub policy_skipped: usize,
-}
+/// The staged chain's pair types live in the Trans layer now; the legacy
+/// names stay as aliases so the CLI and write signatures keep working.
+pub type ParagraphPair = crate::translate::TargetPair;
+pub type PairImportReport = crate::translate::ImportReport;
 
 fn doc_ir_style_ref(paragraph: &mut Paragraph, _styles: &mut Vec<SegStyle>) -> SegStyle {
     // The per-page builder already resolved a style; the caller re-keys it.
@@ -2867,20 +2717,12 @@ mod tests {
             line_anchored: false,
             has_vertical_line: false,
         });
-        ir.apply_translation(&mut PerturbationProvider::new(1, 20, 20));
-        assert_eq!(
-            ir.pages[0].paragraphs[0].status,
-            ParagraphStatus::Translated
-        );
-        assert!(ir.pages[0].paragraphs[0].translation.is_some());
-        assert_eq!(
-            ir.pages[0].paragraphs[1].status,
-            ParagraphStatus::Untranslated
-        );
-        assert_eq!(
-            ir.pages[0].paragraphs[2].status,
-            ParagraphStatus::Untranslated
-        );
+        let mut trans = crate::TransDoc::from_doc_ir(&ir);
+        trans.translate(&mut PerturbationProvider::new(1, 20, 20));
+        assert_eq!(trans.units[0].status, crate::UnitStatus::Translated);
+        assert!(trans.units[0].target.is_some());
+        assert_eq!(trans.units[1].status, crate::UnitStatus::Skipped);
+        assert_eq!(trans.units[2].status, crate::UnitStatus::Skipped);
         let assoc = ir.associations();
         assert_eq!(assoc.len(), 3);
     }
@@ -2948,27 +2790,18 @@ mod tests {
                 target: "orphan".into(),
             },
         ];
-        let report = ir.apply_translation_pairs(&pairs);
+        let mut trans = crate::TransDoc::from_doc_ir(&ir);
+        let report = trans.import_targets(&pairs);
         assert_eq!(report.applied, 1);
         assert_eq!(report.placeholder_skipped, vec![8]);
         assert_eq!(report.unknown_ids, vec![99]);
         assert_eq!(report.missing, 0);
+        assert_eq!(trans.units[0].status, crate::UnitStatus::Translated);
         assert_eq!(
-            ir.pages[0].paragraphs[0].status,
-            ParagraphStatus::Translated
-        );
-        assert_eq!(
-            ir.pages[0].paragraphs[0]
-                .translation
-                .as_ref()
-                .map(SegText::translatable_text)
-                .as_deref(),
+            trans.units[0].target.as_ref().map(|target| target.plain.as_str()),
             Some("你好")
         );
-        assert_eq!(
-            ir.pages[0].paragraphs[1].status,
-            ParagraphStatus::Untranslated
-        );
+        assert_eq!(trans.units[1].status, crate::UnitStatus::Skipped);
     }
 
     #[test]
@@ -3020,26 +2853,36 @@ mod tests {
             has_vertical_line: false,
         });
         let text_segments_count = ir.pages[0].paragraphs[0].text.segments.len();
-        ir.apply_translation(&mut provider);
-        let translation = ir.pages[0].paragraphs[0]
-            .translation
-            .clone()
-            .expect("translated");
-        // Mirrors the source segmentation: same segment count.
-        assert_eq!(translation.segments.len(), text_segments_count);
-        // Placeholders survived verbatim, in order.
+        let mut trans = crate::TransDoc::from_doc_ir(&ir);
+        trans.translate(&mut provider);
+        let translation = trans.units[0].target.clone().expect("translated");
+        // Placeholders survived verbatim, in order, and carry a position in
+        // the translated plain text.
         let kept: Vec<&str> = translation
-            .segments
+            .placeholders
             .iter()
-            .filter_map(|seg| match seg {
-                Seg::Placeholder(ph) => Some(ph.text.as_str()),
-                _ => None,
-            })
+            .map(|placeholder| placeholder.text.as_str())
             .collect();
         assert_eq!(kept, vec!["[1]", "[2, 3-5]"]);
-        // The translated display has the citations intact.
-        assert!(translation.display_text().contains("[1]"));
-        assert!(translation.display_text().contains("[2, 3-5]"));
+        assert!(
+            translation.plain.split_whitespace().count() >= 5,
+            "the translated prose survives around the placeholders"
+        );
+        for placeholder in &translation.placeholders {
+            assert!(
+                placeholder.offset as usize <= translation.plain.chars().count(),
+                "placeholder offset stays inside the target"
+            );
+        }
+        // The provider runs once per text RUN (adjacent text segments
+        // coalesce in the tagged view), so it exceeds the placeholder count.
+        assert!(
+            provider.translations > kept.len(),
+            "segments={} placeholders={} calls={}",
+            text_segments_count,
+            kept.len(),
+            provider.translations
+        );
     }
 
     #[test]
