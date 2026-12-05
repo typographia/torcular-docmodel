@@ -78,3 +78,44 @@ fn legacy_paragraphs_projects_to_transdoc_units() {
     assert_eq!(header.policy.action, PolicyAction::Skip);
     assert_eq!(header.status, UnitStatus::Translated);
 }
+
+#[test]
+fn layout_page_can_be_built_and_exposed_as_units() {
+    use torcular_layout::{
+        Glyph, GlyphFlags, GlyphText, LayoutPage, PageBox, Point, Rect as LayoutRect, TextDirection,
+        NO_MCID,
+    };
+    fn glyph(text: char) -> Glyph {
+        Glyph {
+            fill_rgb: [0, 0, 0],
+            text: GlyphText::char(text),
+            text_object: 0,
+            mcid: NO_MCID,
+            marked: 0,
+            font: 0,
+            font_size: 12 * M,
+            origin: Point::new(10 * M, 100 * M),
+            advance: Point::new(12 * M, 0),
+            tfs: 12 * M,
+            pen: Point::new(10 * M, 100 * M),
+            shift: Point::ZERO,
+            trm: [12 * M, 0, 0, 12 * M],
+            bbox_tight: LayoutRect::new(10 * M, 88 * M, 22 * M, 112 * M),
+            dir: TextDirection::Ltr,
+            vertical: false,
+            rise: 0,
+            flags: GlyphFlags::default(),
+        }
+    }
+    let mut page = LayoutPage::new(1, PageBox::default());
+    page.fonts.push("F".into());
+    page.set_glyphs(vec![glyph('A')]);
+    page.group();
+    let trans = TransDoc::from_layout_pages([&page], &[792.0]);
+    assert!(!trans.units.is_empty());
+    assert!(trans
+        .units
+        .iter()
+        .any(|unit| unit.source.plain.contains('A')));
+}
+

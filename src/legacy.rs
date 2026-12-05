@@ -13,7 +13,7 @@ use crate::translate::{
     TransDoc, TransUnit, UnitId, UnitKind, UnitStatus,
 };
 use crate::visual::{CharStyle, SourceRef, TextAlign, WritingMode};
-use torcular_layout::MICRO_POINTS_PER_POINT;
+use torcular_layout::{LayoutPage, MICRO_POINTS_PER_POINT};
 
 impl TransDoc {
     /// Project every legacy paragraph into a translation unit.
@@ -33,6 +33,17 @@ impl TransDoc {
             units,
             target_language: None,
         }
+    }
+
+    /// Build the legacy paragraph IR from reader pages, then expose it as units.
+    ///
+    /// This is the one-call bridge used while the paragraph builder is migrated.
+    #[must_use]
+    pub fn from_layout_pages<'a>(
+        pages: impl IntoIterator<Item = &'a LayoutPage>,
+        heights_pt: &[f64],
+    ) -> Self {
+        Self::from_doc_ir(&DocIr::from_layout_pages(pages, heights_pt))
     }
 }
 
