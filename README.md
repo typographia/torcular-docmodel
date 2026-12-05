@@ -23,6 +23,7 @@ core page/text model.
   table cells and figure captions) into a unit that keeps the NodeId, region id,
   tagged source, placeholders and layout box.  The legacy translation builders
   (`build_paragraphs*`, table grids, page pairs, perturbation providers) live in
-  `docmodel::doc_ir` behind the `translation-doc-ir` feature.
+  `docmodel::doc_ir` behind the `translation-doc-ir` feature.  `placement`
+  defines the shared `UnitPlacement`/`LinePlacement` used by typeset and write.
 
 Licensed under MIT OR Apache-2.0.
