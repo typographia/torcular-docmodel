@@ -17,5 +17,8 @@ core page/text model.
   traverse the derived tree.  Pandoc kinds are the embedded subset; PDF facts
   remain additive.
 - TransDoc: units, tagged source, placeholders, policy and layout constraints.
+  `TransDoc::from_semantic` projects every translatable semantic block (including
+  table cells and figure captions) into a unit that keeps the NodeId, region id,
+  tagged source, placeholders and layout box.
 
 Licensed under MIT OR Apache-2.0.

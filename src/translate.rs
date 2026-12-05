@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::geometry::{Affine, Pt, Rect};
+use crate::semantic::NodeId;
 use crate::visual::{CharStyle, RegionId, SourceRef, StyleSpan, TextAlign, WritingMode};
 
 pub type UnitId = u32;
@@ -122,6 +123,9 @@ pub struct TransUnit {
     pub page: u32,
     /// Source regions (or one region plus a sub-rect) this unit covers.
     pub regions: Vec<RegionId>,
+    /// The semantic node this unit projects, when the unit came from one.
+    #[serde(default)]
+    pub node: Option<NodeId>,
     pub kind: UnitKind,
     pub source: TaggedText,
     pub target: Option<TaggedText>,
@@ -132,6 +136,12 @@ pub struct TransUnit {
     pub continuation: Option<UnitId>,
     pub policy: Policy,
     pub provenance: Vec<SourceRef>,
+    /// Heading breadcrumbs for translation chunking.
+    #[serde(default)]
+    pub breadcrumbs: Vec<String>,
+    /// Approximate token count for provider batching.
+    #[serde(default)]
+    pub token_estimate: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

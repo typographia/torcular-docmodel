@@ -17,6 +17,7 @@ pub mod geometry;
 pub mod layout;
 pub mod semantic;
 pub mod translate;
+pub mod units;
 pub mod visual;
 
 pub use geometry::{Affine, Point, Pt, Quad, Rect};
@@ -155,6 +156,7 @@ mod tests {
             id: 7,
             page: 0,
             regions: vec![1],
+            node: None,
             kind: UnitKind::Paragraph,
             source: TaggedText {
                 plain: "Prior work [1] agrees".into(),
@@ -180,6 +182,8 @@ mod tests {
             continuation: None,
             policy: Policy::default(),
             provenance: Vec::new(),
+            breadcrumbs: Vec::new(),
+            token_estimate: None,
         };
         assert_eq!(unit.source.spans[0].tag, 1);
         assert_eq!(unit.source.placeholders[0].text, "[1]");
