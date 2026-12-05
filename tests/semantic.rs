@@ -57,6 +57,10 @@ fn text_content(chars: Vec<Char>) -> TextContent {
     }
 }
 
+fn text(ch: char) -> Option<TextContent> {
+    Some(text_content(vec![glyph(ch, 0.0)]))
+}
+
 #[test]
 fn semantic_projection_keeps_region_and_character_ranges() {
     let paragraph = region(
@@ -108,4 +112,92 @@ fn semantic_projection_keeps_region_and_character_ranges() {
     let json = serde_json::to_string(&semantic).expect("serialize");
     let back: SemanticDoc = serde_json::from_str(&json).expect("deserialize");
     assert_eq!(back, semantic);
+}
+
+#[test]
+fn table_and_figure_children_become_structured_blocks() {
+    let mut table = region(10, RegionKind::Table, None);
+    let mut caption = region(11, RegionKind::Caption, text('T'));
+    caption.parent = Some(10);
+    let mut row1 = region(13, RegionKind::TableRow, None);
+    row1.parent = Some(10);
+    row1.children = vec![15, 16];
+    let mut row2 = region(14, RegionKind::TableRow, None);
+    row2.parent = Some(10);
+    row2.children = vec![17, 18];
+    let mut cell15 = region(15, RegionKind::TableCell, text('A'));
+    cell15.parent = Some(13);
+    let mut cell16 = region(16, RegionKind::TableCell, text('B'));
+    cell16.parent = Some(13);
+    let mut cell17 = region(17, RegionKind::TableCell, text('C'));
+    cell17.parent = Some(14);
+    let mut cell18 = region(18, RegionKind::TableCell, text('D'));
+    cell18.parent = Some(14);
+    table.children = vec![11, 13, 14];
+
+    let mut figure = region(20, RegionKind::Figure, None);
+    let mut fig_caption = region(21, RegionKind::Caption, text('F'));
+    fig_caption.parent = Some(20);
+    let mut fig_body = region(22, RegionKind::Paragraph, text('G'));
+    fig_body.parent = Some(20);
+    figure.children = vec![21, 22];
+
+    let visual = VisualDoc {
+        fonts: Vec::new(),
+        pages: vec![VisualPage {
+            index: 1,
+            box_page: Rect::new(0.0, 0.0, 612.0, 792.0),
+            regions: vec![
+                table, caption, row1, row2, cell15, cell16, cell17, cell18, figure, fig_caption,
+                fig_body,
+            ],
+            reading_order: vec![10, 20],
+        }],
+    };
+
+    let semantic = SemanticDoc::from_visual(&visual);
+    assert_eq!(semantic.blocks.len(), 2);
+
+    let table_block = &semantic.blocks[0];
+    assert_eq!(table_block.kind, BlockKind::Table);
+    let table = table_block.table.as_ref().expect("table");
+    assert_eq!(table.columns.len(), 2);
+    assert_eq!(table.body.len(), 4);
+    assert_eq!(table.body[0].row, 0);
+    assert_eq!(table.body[0].column, 0);
+    assert_eq!(table.body[3].row, 1);
+    assert_eq!(table.body[3].column, 1);
+    assert!(table.caption.is_some());
+    assert_eq!(
+        table.body[0].blocks[0].inlines[0].text.as_deref(),
+        Some("A")
+    );
+    // Cell regions are not duplicated at top level.
+    assert!(!semantic
+        .blocks
+        .iter()
+        .any(|block| block.region == Some(15)));
+
+    let figure_block = &semantic.blocks[1];
+    assert_eq!(figure_block.kind, BlockKind::Figure);
+    let figure = figure_block.figure.as_ref().expect("figure");
+    assert_eq!(figure.blocks.len(), 1);
+    assert!(figure.caption.is_some());
+    assert_eq!(figure.blocks[0].region, Some(22));
+
+    let mut ids = Vec::new();
+    semantic.walk(&mut |node| ids.push(node.id()));
+    let mut unique = ids.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(ids.len(), unique.len(), "walk visits every node once");
+    assert!(ids.len() >= 10);
+
+    let mut block_count = 0;
+    semantic.walk_blocks(&mut |_| block_count += 1);
+    assert!(block_count >= 6);
+
+    let mut inline_count = 0;
+    semantic.walk_inlines(&mut |_| inline_count += 1);
+    assert!(inline_count >= 6);
 }

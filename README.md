@@ -12,7 +12,10 @@ core page/text model.
   source refs.  Geometry is authoritative.
 - SemanticDoc: Block/Inline, Attrs, DocMeta, stable NodeId and a side-table
   SpanTable that maps each node back to its region, source ref and character
-  range.  Pandoc kinds are the embedded subset; PDF facts remain additive.
+  range.  Table rows/cells and figure captions/children project into the
+  structured Table/Figure nodes; `walk`, `walk_blocks` and `walk_inlines`
+  traverse the derived tree.  Pandoc kinds are the embedded subset; PDF facts
+  remain additive.
 - TransDoc: units, tagged source, placeholders, policy and layout constraints.
 
 Licensed under MIT OR Apache-2.0.

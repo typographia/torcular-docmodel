@@ -6,7 +6,7 @@
 //! deliberately derived: core reader crates do not depend on it, and the
 //! translation layer can rebuild it without changing reader output.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -370,27 +370,99 @@ impl SemanticDoc {
 
         let mut next = 1_u32;
         for page in &visual.pages {
-            let mut order = page.reading_order.clone();
-            for region in &page.regions {
-                if !order.contains(&region.id) {
-                    order.push(region.id);
+            let by_id: BTreeMap<RegionId, &Region> =
+                page.regions.iter().map(|region| (region.id, region)).collect();
+            let mut roots: Vec<RegionId> = Vec::new();
+            for region_id in &page.reading_order {
+                if let Some(region) = by_id.get(region_id) {
+                    if is_root(region, &by_id) && !roots.contains(region_id) {
+                        roots.push(*region_id);
+                    }
                 }
             }
-            for region_id in order {
-                let Some(region) = page.regions.iter().find(|region| region.id == region_id) else {
+            for region in &page.regions {
+                if is_root(region, &by_id) && !roots.contains(&region.id) {
+                    roots.push(region.id);
+                }
+            }
+            for region_id in roots {
+                let Some(region) = by_id.get(&region_id) else {
                     continue;
                 };
-                out.blocks
-                    .push(block_from_region(region, &mut next, &mut out.spans));
+                out.blocks.push(block_from_region(
+                    region,
+                    &by_id,
+                    &mut next,
+                    &mut out.spans,
+                    0,
+                ));
             }
         }
         out
     }
 }
 
-fn block_from_region(region: &Region, next: &mut NodeId, spans: &mut SpanTable) -> Block {
+const MAX_REGION_DEPTH: usize = 64;
+
+fn is_root(region: &Region, by_id: &BTreeMap<RegionId, &Region>) -> bool {
+    region
+        .parent
+        .map_or(true, |parent| !by_id.contains_key(&parent))
+}
+
+fn children_of<'a>(
+    region: &Region,
+    by_id: &BTreeMap<RegionId, &'a Region>,
+) -> Vec<&'a Region> {
+    let mut seen = BTreeSet::new();
+    let mut children = Vec::new();
+    for id in &region.children {
+        if let Some(child) = by_id.get(id) {
+            if seen.insert(*id) {
+                children.push(*child);
+            }
+        }
+    }
+    for child in by_id.values() {
+        if child.parent == Some(region.id) && seen.insert(child.id) {
+            children.push(*child);
+        }
+    }
+    children
+}
+
+fn block_from_region(
+    region: &Region,
+    by_id: &BTreeMap<RegionId, &Region>,
+    next: &mut NodeId,
+    spans: &mut SpanTable,
+    depth: usize,
+) -> Block {
     let id = take_id(next);
     let attrs = attrs_for_region(region);
+    if depth >= MAX_REGION_DEPTH {
+        let block = Block {
+            id,
+            kind: BlockKind::Opaque,
+            attrs,
+            region: Some(region.id),
+            ..Block::default()
+        };
+        spans.insert(id, region.source.clone(), CharRange::default());
+        return block;
+    }
+
+    match region.kind {
+        RegionKind::Table => {
+            return table_block(region, by_id, id, attrs, next, spans, depth);
+        }
+        RegionKind::Figure => {
+            return figure_block(region, by_id, id, attrs, next, spans, depth);
+        }
+        _ => {}
+    }
+
+    let children = children_of(region, by_id);
     let mut block = Block {
         id,
         attrs,
@@ -399,37 +471,190 @@ fn block_from_region(region: &Region, next: &mut NodeId, spans: &mut SpanTable) 
     };
 
     if let Some(text) = &region.text {
-        return text_block(region, text, block, next, spans);
+        block = text_block(region, text, block, next, spans);
+    } else {
+        block.kind = match region.kind {
+            RegionKind::Quote => BlockKind::BlockQuote,
+            RegionKind::Section
+            | RegionKind::Document
+            | RegionKind::List
+            | RegionKind::Form
+            | RegionKind::KeyValueArea
+            | RegionKind::Abstract => BlockKind::Div,
+            _ => BlockKind::Opaque,
+        };
+        spans.insert(id, region.source.clone(), CharRange::default());
     }
 
-    match region.kind {
-        RegionKind::Table => {
-            block.kind = BlockKind::Table;
-            block.table = Some(Table {
-                attrs: block.attrs.clone(),
-                ..Table::default()
-            });
+    for child in children {
+        block
+            .blocks
+            .push(block_from_region(child, by_id, next, spans, depth + 1));
+    }
+    block
+}
+
+fn table_block(
+    region: &Region,
+    by_id: &BTreeMap<RegionId, &Region>,
+    id: NodeId,
+    attrs: Attrs,
+    next: &mut NodeId,
+    spans: &mut SpanTable,
+    depth: usize,
+) -> Block {
+    let children = children_of(region, by_id);
+    let caption = children
+        .iter()
+        .find(|child| child.kind == RegionKind::Caption)
+        .map(|child| caption_from_region(child, by_id, next, spans, depth + 1));
+
+    let rows: Vec<&Region> = children
+        .iter()
+        .filter(|child| child.kind == RegionKind::TableRow)
+        .copied()
+        .collect();
+    let mut cells = Vec::new();
+    let mut columns = 0usize;
+    if rows.is_empty() {
+        let direct: Vec<&Region> = children
+            .iter()
+            .filter(|child| child.kind == RegionKind::TableCell)
+            .copied()
+            .collect();
+        columns = direct.len();
+        for (column, cell) in direct.iter().enumerate() {
+            cells.push(cell_from_region(
+                cell,
+                by_id,
+                next,
+                spans,
+                0,
+                column as u32,
+                depth + 1,
+            ));
         }
-        RegionKind::Figure => {
-            block.kind = BlockKind::Figure;
-            block.figure = Some(Figure {
-                attrs: block.attrs.clone(),
-                ..Figure::default()
-            });
-        }
-        RegionKind::Separator | RegionKind::Background | RegionKind::Form => {
-            block.kind = BlockKind::Div;
-        }
-        RegionKind::Image
-        | RegionKind::Chart
-        | RegionKind::Drawing
-        | RegionKind::Watermark => {
-            block.kind = BlockKind::Opaque;
-        }
-        _ => {
-            block.kind = BlockKind::Opaque;
+    } else {
+        for (row_index, row) in rows.iter().enumerate() {
+            let row_cells: Vec<&Region> = children_of(row, by_id)
+                .into_iter()
+                .filter(|child| child.kind == RegionKind::TableCell)
+                .collect();
+            columns = columns.max(row_cells.len());
+            for (column, cell) in row_cells.iter().enumerate() {
+                cells.push(cell_from_region(
+                    cell,
+                    by_id,
+                    next,
+                    spans,
+                    row_index as u32,
+                    column as u32,
+                    depth + 1,
+                ));
+            }
         }
     }
+
+    let table = Table {
+        attrs: attrs.clone(),
+        caption,
+        columns: vec![ColSpec::default(); columns],
+        head: Vec::new(),
+        body: cells,
+        foot: Vec::new(),
+    };
+    let block = Block {
+        id,
+        kind: BlockKind::Table,
+        attrs,
+        table: Some(table),
+        region: Some(region.id),
+        ..Block::default()
+    };
+    spans.insert(id, region.source.clone(), CharRange::default());
+    block
+}
+
+fn caption_from_region(
+    region: &Region,
+    by_id: &BTreeMap<RegionId, &Region>,
+    next: &mut NodeId,
+    spans: &mut SpanTable,
+    depth: usize,
+) -> Caption {
+    Caption {
+        short: None,
+        long: vec![block_from_region(region, by_id, next, spans, depth + 1)],
+    }
+}
+
+fn cell_from_region(
+    region: &Region,
+    by_id: &BTreeMap<RegionId, &Region>,
+    next: &mut NodeId,
+    spans: &mut SpanTable,
+    row: u32,
+    column: u32,
+    depth: usize,
+) -> Cell {
+    let attrs = attrs_for_region(region);
+    let mut blocks = Vec::new();
+    if let Some(text) = &region.text {
+        let id = take_id(next);
+        let mut block = Block {
+            id,
+            attrs: attrs.clone(),
+            region: Some(region.id),
+            ..Block::default()
+        };
+        block = text_block(region, text, block, next, spans);
+        blocks.push(block);
+    }
+    for child in children_of(region, by_id) {
+        blocks.push(block_from_region(child, by_id, next, spans, depth + 1));
+    }
+    Cell {
+        attrs,
+        row,
+        column,
+        row_span: 1,
+        col_span: 1,
+        blocks,
+    }
+}
+
+fn figure_block(
+    region: &Region,
+    by_id: &BTreeMap<RegionId, &Region>,
+    id: NodeId,
+    attrs: Attrs,
+    next: &mut NodeId,
+    spans: &mut SpanTable,
+    depth: usize,
+) -> Block {
+    let children = children_of(region, by_id);
+    let caption = children
+        .iter()
+        .find(|child| child.kind == RegionKind::Caption)
+        .map(|child| caption_from_region(child, by_id, next, spans, depth + 1));
+    let blocks = children
+        .iter()
+        .filter(|child| child.kind != RegionKind::Caption)
+        .map(|child| block_from_region(child, by_id, next, spans, depth + 1))
+        .collect();
+    let figure = Figure {
+        attrs: attrs.clone(),
+        caption,
+        blocks,
+    };
+    let block = Block {
+        id,
+        kind: BlockKind::Figure,
+        attrs,
+        figure: Some(figure),
+        region: Some(region.id),
+        ..Block::default()
+    };
     spans.insert(id, region.source.clone(), CharRange::default());
     block
 }
@@ -658,5 +883,176 @@ fn region_class(kind: RegionKind) -> &'static str {
         RegionKind::Separator => "separator",
         RegionKind::Background => "background",
         RegionKind::Unknown => "unknown",
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NodeRef<'a> {
+    Block(&'a Block),
+    Inline(&'a Inline),
+}
+
+impl NodeRef<'_> {
+    #[must_use]
+    pub fn id(self) -> NodeId {
+        match self {
+            Self::Block(block) => block.id,
+            Self::Inline(inline) => inline.id,
+        }
+    }
+}
+
+impl SemanticDoc {
+    /// Walk every block and inline in document order.
+    pub fn walk<'a>(&'a self, visit: &mut impl FnMut(NodeRef<'a>)) {
+        for block in &self.blocks {
+            walk_block(block, visit);
+        }
+    }
+
+    /// Walk only the block tree, including table-cell and figure blocks.
+    pub fn walk_blocks<'a>(&'a self, visit: &mut impl FnMut(&'a Block)) {
+        for block in &self.blocks {
+            walk_block_only(block, visit);
+        }
+    }
+
+    /// Walk every inline, including note blocks and citation affixes.
+    pub fn walk_inlines<'a>(&'a self, visit: &mut impl FnMut(&'a Inline)) {
+        for block in &self.blocks {
+            walk_block_inlines(block, visit);
+        }
+    }
+}
+
+fn walk_block<'a>(block: &'a Block, visit: &mut impl FnMut(NodeRef<'a>)) {
+    visit(NodeRef::Block(block));
+    for inline in &block.inlines {
+        walk_inline(inline, visit);
+    }
+    for child in &block.blocks {
+        walk_block(child, visit);
+    }
+    if let Some(table) = &block.table {
+        if let Some(caption) = &table.caption {
+            walk_caption(caption, visit);
+        }
+        for cell in table.head.iter().chain(&table.body).chain(&table.foot) {
+            for child in &cell.blocks {
+                walk_block(child, visit);
+            }
+        }
+    }
+    if let Some(figure) = &block.figure {
+        if let Some(caption) = &figure.caption {
+            walk_caption(caption, visit);
+        }
+        for child in &figure.blocks {
+            walk_block(child, visit);
+        }
+    }
+}
+
+fn walk_inline<'a>(inline: &'a Inline, visit: &mut impl FnMut(NodeRef<'a>)) {
+    visit(NodeRef::Inline(inline));
+    for child in &inline.inlines {
+        walk_inline(child, visit);
+    }
+    for block in &inline.blocks {
+        walk_block(block, visit);
+    }
+    for citation in &inline.citations {
+        for child in &citation.prefix {
+            walk_inline(child, visit);
+        }
+        for child in &citation.suffix {
+            walk_inline(child, visit);
+        }
+    }
+}
+
+fn walk_caption<'a>(caption: &'a Caption, visit: &mut impl FnMut(NodeRef<'a>)) {
+    if let Some(short) = &caption.short {
+        for inline in short {
+            walk_inline(inline, visit);
+        }
+    }
+    for block in &caption.long {
+        walk_block(block, visit);
+    }
+}
+
+fn walk_block_only<'a>(block: &'a Block, visit: &mut impl FnMut(&'a Block)) {
+    visit(block);
+    for child in &block.blocks {
+        walk_block_only(child, visit);
+    }
+    if let Some(table) = &block.table {
+        for cell in table.head.iter().chain(&table.body).chain(&table.foot) {
+            for child in &cell.blocks {
+                walk_block_only(child, visit);
+            }
+        }
+    }
+    if let Some(figure) = &block.figure {
+        for child in &figure.blocks {
+            walk_block_only(child, visit);
+        }
+    }
+}
+
+fn walk_block_inlines<'a>(block: &'a Block, visit: &mut impl FnMut(&'a Inline)) {
+    for inline in &block.inlines {
+        walk_inline_only(inline, visit);
+    }
+    for child in &block.blocks {
+        walk_block_inlines(child, visit);
+    }
+    if let Some(table) = &block.table {
+        if let Some(caption) = &table.caption {
+            walk_caption_inlines(caption, visit);
+        }
+        for cell in table.head.iter().chain(&table.body).chain(&table.foot) {
+            for child in &cell.blocks {
+                walk_block_inlines(child, visit);
+            }
+        }
+    }
+    if let Some(figure) = &block.figure {
+        if let Some(caption) = &figure.caption {
+            walk_caption_inlines(caption, visit);
+        }
+        for child in &figure.blocks {
+            walk_block_inlines(child, visit);
+        }
+    }
+}
+
+fn walk_inline_only<'a>(inline: &'a Inline, visit: &mut impl FnMut(&'a Inline)) {
+    visit(inline);
+    for child in &inline.inlines {
+        walk_inline_only(child, visit);
+    }
+    for block in &inline.blocks {
+        walk_block_inlines(block, visit);
+    }
+    for citation in &inline.citations {
+        for child in &citation.prefix {
+            walk_inline_only(child, visit);
+        }
+        for child in &citation.suffix {
+            walk_inline_only(child, visit);
+        }
+    }
+}
+
+fn walk_caption_inlines<'a>(caption: &'a Caption, visit: &mut impl FnMut(&'a Inline)) {
+    if let Some(short) = &caption.short {
+        for inline in short {
+            walk_inline_only(inline, visit);
+        }
+    }
+    for block in &caption.long {
+        walk_block_inlines(block, visit);
     }
 }
