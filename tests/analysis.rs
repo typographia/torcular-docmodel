@@ -310,3 +310,58 @@ fn ocr_lines_do_not_overwrite_reader_text() {
     assert_eq!(page.paragraphs[0].text, "Reader text");
 }
 
+
+#[test]
+fn ocr_lines_fill_an_empty_paragraph() {
+    let mut page = SourcePage {
+        index: 1,
+        size: [612 * M, 792 * M],
+        paragraphs: vec![paragraph(1, 600, "")],
+        lines: vec![Vec::new()],
+    };
+    let json = r#"{
+        "pages": [{
+            "page": 1,
+            "regions": [{
+                "label": "text",
+                "bbox": [0, 600, 100, 620],
+                "lines": [{"bbox": [0, 600, 100, 620], "text": "Filled by OCR"}]
+            }]
+        }]
+    }"#;
+    let analysis: LayoutAnalysis = serde_json::from_str(json).expect("parse");
+    analysis.page(1).expect("page").apply(&mut page);
+    assert_eq!(page.paragraphs.len(), 1, "no duplicate synthesized paragraph");
+    assert_eq!(page.paragraphs[0].text, "Filled by OCR");
+    assert_eq!(page.lines[0].len(), 1);
+    assert_eq!(page.lines[0][0].text, "Filled by OCR");
+}
+
+
+#[test]
+fn ocr_region_next_to_reader_text_adds_only_the_uncovered_block() {
+    let mut page = SourcePage {
+        index: 1,
+        size: [612 * M, 792 * M],
+        paragraphs: vec![paragraph(1, 600, "Reader text")],
+        lines: vec![vec![line("Reader text", 610)]],
+    };
+    let json = r#"{
+        "pages": [{
+            "page": 1,
+            "regions": [
+                {"label": "text", "bbox": [0, 600, 100, 620],
+                 "lines": [{"bbox": [0, 600, 100, 620], "text": "OCR guess"}]},
+                {"label": "caption", "bbox": [0, 500, 100, 520], "order": 1,
+                 "lines": [{"bbox": [0, 500, 100, 520], "text": "New caption block"}]}
+            ]
+        }]
+    }"#;
+    let analysis: LayoutAnalysis = serde_json::from_str(json).expect("parse");
+    analysis.page(1).expect("page").apply(&mut page);
+    assert_eq!(page.paragraphs.len(), 2);
+    assert_eq!(page.paragraphs[0].text, "Reader text");
+    assert_eq!(page.paragraphs[1].text, "New caption block");
+    assert_eq!(page.paragraphs[1].class, SemClass::Caption);
+}
+
