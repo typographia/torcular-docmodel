@@ -252,3 +252,61 @@ fn partial_reading_order_keeps_builder_order() {
     assert_eq!(page.paragraphs[1].class, SemClass::Heading);
 }
 
+
+#[test]
+fn ocr_lines_fill_a_textless_page() {
+    let mut page = SourcePage {
+        index: 1,
+        size: [612 * M, 792 * M],
+        paragraphs: Vec::new(),
+        lines: Vec::new(),
+    };
+    let json = r#"{
+        "pages": [{
+            "page": 1,
+            "regions": [{
+                "label": "text",
+                "bbox": [70, 600, 520, 680],
+                "order": 0,
+                "lines": [
+                    {"bbox": [72, 640, 480, 660], "text": "Hello OCR world"},
+                    {"bbox": [72, 610, 300, 630], "text": "second line"}
+                ]
+            }]
+        }]
+    }"#;
+    let analysis: LayoutAnalysis = serde_json::from_str(json).expect("parse");
+    analysis.page(1).expect("page").apply(&mut page);
+    assert_eq!(page.paragraphs.len(), 1);
+    let paragraph = &page.paragraphs[0];
+    assert_eq!(paragraph.text, "Hello OCR world second line");
+    assert_eq!(paragraph.class, SemClass::Body);
+    assert!(paragraph.size_pt > 10.0, "size follows the line box");
+    assert_eq!(page.lines[0].len(), 2);
+    assert_eq!(page.lines[0][0].text, "Hello OCR world");
+}
+
+#[test]
+fn ocr_lines_do_not_overwrite_reader_text() {
+    let mut page = SourcePage {
+        index: 1,
+        size: [612 * M, 792 * M],
+        paragraphs: vec![paragraph(1, 600, "Reader text")],
+        lines: vec![vec![line("Reader text", 610)]],
+    };
+    let json = r#"{
+        "pages": [{
+            "page": 1,
+            "regions": [{
+                "label": "text",
+                "bbox": [0, 600, 100, 620],
+                "lines": [{"bbox": [0, 600, 100, 620], "text": "OCR guess"}]
+            }]
+        }]
+    }"#;
+    let analysis: LayoutAnalysis = serde_json::from_str(json).expect("parse");
+    analysis.page(1).expect("page").apply(&mut page);
+    assert_eq!(page.paragraphs.len(), 1);
+    assert_eq!(page.paragraphs[0].text, "Reader text");
+}
+

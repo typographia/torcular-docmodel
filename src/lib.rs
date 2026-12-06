@@ -29,7 +29,7 @@ pub mod units;
 pub mod visual;
 
 pub use analysis::{
-    AnalyzedCell, AnalyzedPage, AnalyzedRegion, AnalyzedTable, LayoutAnalysis,
+    AnalyzedCell, AnalyzedLine, AnalyzedPage, AnalyzedRegion, AnalyzedTable, LayoutAnalysis,
 };
 pub use attrs::Attrs;
 pub use grid::{grid_from_rules, CellBox, GridCell, TableGrid};

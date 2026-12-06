@@ -10,8 +10,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::grid::TableGrid;
-use crate::source::{SemClass, SourcePage};
-use torcular_layout::{Coord, MICRO_POINTS_PER_POINT};
+use crate::source::{SemClass, SourceLine, SourcePage, SourceParagraph};
+use torcular_layout::{Coord, Rect, MICRO_POINTS_PER_POINT};
 
 /// A whole-document analysis result.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -48,6 +48,17 @@ pub struct AnalyzedRegion {
     /// Detector confidence in [0, 1]; optional.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confidence: Option<f64>,
+    /// OCR/text lines for this region (scanned pages, OCR detectors).  When
+    /// present they can fill a textless page or an empty paragraph.
+    #[serde(default)]
+    pub lines: Vec<AnalyzedLine>,
+}
+
+/// One OCR/text line inside a region; coordinates in PDF points.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AnalyzedLine {
+    pub bbox: [f64; 4],
+    pub text: String,
 }
 
 /// One detected table and its cells.
@@ -101,29 +112,38 @@ impl AnalyzedPage {
             .collect()
     }
 
-    /// Override the source paragraphs' classes from the region labels and,
-    /// when the analysis carries a reading order, reorder the paragraphs
-    /// (and their lines) accordingly.
+    /// Apply the analysis to a source page, in one pass:
+    ///
+    /// 1. region labels override the paragraph classes (except cells);
+    /// 2. OCR lines fill an empty paragraph, or synthesize a paragraph when
+    ///    no paragraph overlaps the region (textless/scanned pages);
+    /// 3. a complete reading order re-sorts paragraphs and lines.
     pub fn apply(&self, page: &mut SourcePage) {
-        for paragraph in &mut page.paragraphs {
-            let mut best: Option<(f64, SemClass)> = None;
+        let mut best_ocr: Vec<Option<usize>> = vec![None; page.paragraphs.len()];
+        for (index, paragraph) in page.paragraphs.iter_mut().enumerate() {
             let bbox = paragraph_bbox_pt(paragraph);
-            let center = [
-                (bbox[0] + bbox[2]) / 2.0,
-                (bbox[1] + bbox[3]) / 2.0,
-            ];
-            for region in &self.regions {
-                let Some(class) = class_for_label(&region.label) else {
-                    continue;
-                };
+            let center = [(bbox[0] + bbox[2]) / 2.0, (bbox[1] + bbox[3]) / 2.0];
+            let mut best: Option<(f64, SemClass)> = None;
+            let mut best_lines: Option<(f64, usize)> = None;
+            for (region_index, region) in self.regions.iter().enumerate() {
                 let overlap = bbox_overlap(&region.bbox, &bbox);
                 let inside = center[0] >= region.bbox[0]
                     && center[0] <= region.bbox[2]
                     && center[1] >= region.bbox[1]
                     && center[1] <= region.bbox[3];
                 let score = if inside { 1.0 } else { overlap };
-                if score > 0.0 && best.is_none_or(|(best_score, _)| score > best_score) {
-                    best = Some((score, class));
+                if score <= 0.0 {
+                    continue;
+                }
+                if let Some(class) = class_for_label(&region.label) {
+                    if best.is_none_or(|(best_score, _)| score > best_score) {
+                        best = Some((score, class));
+                    }
+                }
+                if !region.lines.is_empty()
+                    && best_lines.is_none_or(|(best_score, _)| score > best_score)
+                {
+                    best_lines = Some((score, region_index));
                 }
             }
             if let Some((_, class)) = best {
@@ -131,7 +151,72 @@ impl AnalyzedPage {
                     paragraph.class = class;
                 }
             }
+            best_ocr[index] = best_lines.map(|(_, region_index)| region_index);
         }
+
+        let mut used_regions = vec![false; self.regions.len()];
+        for index in 0..page.paragraphs.len() {
+            let Some(region_index) = best_ocr[index] else {
+                continue;
+            };
+            let has_lines = page
+                .lines
+                .get(index)
+                .is_some_and(|lines| !lines.is_empty());
+            if !page.paragraphs[index].text.trim().is_empty() || has_lines {
+                continue;
+            }
+            let region = &self.regions[region_index];
+            let lines = ocr_lines(region);
+            let Some(first) = lines.first() else {
+                continue;
+            };
+            let size_pt = first.size_pt;
+            page.paragraphs[index].text = region_text(region);
+            page.paragraphs[index].size_pt = size_pt;
+            if page.lines.len() <= index {
+                page.lines.resize(index + 1, Vec::new());
+            }
+            page.lines[index] = lines;
+            used_regions[region_index] = true;
+        }
+
+        let mut next_id = page
+            .paragraphs
+            .iter()
+            .map(|paragraph| paragraph.id)
+            .max()
+            .map_or(0, |id| id + 1);
+        for (region_index, region) in self.regions.iter().enumerate() {
+            if region.lines.is_empty() || used_regions[region_index] {
+                continue;
+            }
+            let overlaps = page
+                .paragraphs
+                .iter()
+                .any(|paragraph| bbox_overlap(&region.bbox, &paragraph_bbox_pt(paragraph)) > 0.5);
+            if overlaps {
+                continue;
+            }
+            let lines = ocr_lines(region);
+            let Some(first) = lines.first() else {
+                continue;
+            };
+            let size_pt = first.size_pt;
+            let class = class_for_label(&region.label).unwrap_or(SemClass::Body);
+            page.paragraphs.push(SourceParagraph {
+                id: next_id,
+                region: rect_from_bbox(&region.bbox),
+                size_pt,
+                class,
+                text: region_text(region),
+                line_anchored: false,
+                has_vertical_line: false,
+            });
+            page.lines.push(lines);
+            next_id += 1;
+        }
+
         self.apply_reading_order(page);
     }
 
@@ -312,6 +397,7 @@ pub mod heuristic {
                 bbox: paragraph_bbox_pt(paragraph),
                 order: Some(index as u32),
                 confidence: None,
+                lines: Vec::new(),
             });
             if lines.len() < 2
                 || matches!(
@@ -360,6 +446,58 @@ pub mod heuristic {
                 })
                 .collect(),
         }
+    }
+}
+
+
+fn region_text(region: &AnalyzedRegion) -> String {
+    region
+        .lines
+        .iter()
+        .map(|line| line.text.trim())
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Synthesize source lines from a region's OCR lines.  The line box height
+/// drives the font size (ascender+descender ≈ 1.33 em); the baseline sits
+/// slightly above the box bottom so descenders stay inside.
+fn ocr_lines(region: &AnalyzedRegion) -> Vec<SourceLine> {
+    region
+        .lines
+        .iter()
+        .filter(|line| !line.text.trim().is_empty())
+        .map(|line| {
+            let height = (line.bbox[3] - line.bbox[1]).max(1.0);
+            let size_pt = (height * 0.75).clamp(4.0, 72.0);
+            SourceLine {
+                text: line.text.clone(),
+                x_pt: line.bbox[0],
+                baseline_pt: line.bbox[1] + size_pt * 0.2,
+                width_pt: (line.bbox[2] - line.bbox[0]).max(1.0),
+                segments: Vec::new(),
+                fill_rgb: [0, 0, 0],
+                runs_typography: Vec::new(),
+                font: "OCR".to_string(),
+                span_text: String::new(),
+                style_spans: Vec::new(),
+                words: Vec::new(),
+                orientation_deg: 0,
+                italic_angle_deg: 0.0,
+                size_pt,
+            }
+        })
+        .collect()
+}
+
+fn rect_from_bbox(bbox: &[f64; 4]) -> Rect {
+    let pt = MICRO_POINTS_PER_POINT as f64;
+    Rect {
+        left: (bbox[0] * pt) as Coord,
+        bottom: (bbox[1] * pt) as Coord,
+        right: (bbox[2] * pt) as Coord,
+        top: (bbox[3] * pt) as Coord,
     }
 }
 
