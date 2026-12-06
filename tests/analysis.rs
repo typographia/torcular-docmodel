@@ -216,3 +216,39 @@ fn heuristic_analysis_labels_paragraphs_and_derives_rule_tables() {
     assert_eq!(positions, vec![(0, 0), (0, 1), (1, 0), (1, 1)]);
 }
 
+
+#[test]
+fn partial_reading_order_keeps_builder_order() {
+    let mut page = SourcePage {
+        index: 1,
+        size: [612 * M, 792 * M],
+        paragraphs: vec![
+            paragraph(1, 200, "Body A"),
+            paragraph(2, 150, "Title"),
+            paragraph(3, 100, "Uncovered footer"),
+        ],
+        lines: vec![
+            vec![line("Body A", 210)],
+            vec![line("Title", 160)],
+            vec![line("Uncovered footer", 110)],
+        ],
+    };
+    // The detector orders only the first two paragraphs; the third is not
+    // covered, so applying the order would push it last wrongly.
+    let json = r#"{
+        "pages": [{
+            "page": 1,
+            "regions": [
+                {"label": "text", "bbox": [0, 200, 100, 220], "order": 1},
+                {"label": "title", "bbox": [0, 150, 100, 170], "order": 0}
+            ]
+        }]
+    }"#;
+    let analysis: LayoutAnalysis = serde_json::from_str(json).expect("parse");
+    analysis.page(1).expect("page").apply(&mut page);
+    let texts: Vec<&str> = page.paragraphs.iter().map(|p| p.text.as_str()).collect();
+    assert_eq!(texts, vec!["Body A", "Title", "Uncovered footer"]);
+    // Classification still applied even though the order was not.
+    assert_eq!(page.paragraphs[1].class, SemClass::Heading);
+}
+

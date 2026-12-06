@@ -139,17 +139,23 @@ impl AnalyzedPage {
         if !self.regions.iter().any(|region| region.order.is_some()) {
             return;
         }
-        let order_of = |paragraph: &crate::source::SourceParagraph| -> u32 {
+        let order_of = |paragraph: &crate::source::SourceParagraph| -> Option<u32> {
             let bbox = paragraph_bbox_pt(paragraph);
             self.regions
                 .iter()
                 .filter(|region| bbox_overlap(&region.bbox, &bbox) > 0.5)
                 .filter_map(|region| region.order)
                 .min()
-                .unwrap_or(u32::MAX)
         };
+        let orders: Vec<Option<u32>> = page.paragraphs.iter().map(order_of).collect();
+        // A detector may cover only part of the page: reordering then would
+        // push the uncovered paragraphs to the end.  Keep the builder order
+        // unless the analysis orders every paragraph.
+        if orders.iter().any(Option::is_none) {
+            return;
+        }
         let mut indices: Vec<usize> = (0..page.paragraphs.len()).collect();
-        indices.sort_by_key(|index| order_of(&page.paragraphs[*index]));
+        indices.sort_by_key(|index| orders[*index].unwrap_or(u32::MAX));
         if indices.windows(2).all(|pair| pair[0] < pair[1]) {
             return;
         }
