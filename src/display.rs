@@ -68,7 +68,7 @@ fn collect_ops(
 ) {
     for op in ops {
         match op {
-            DrawOp::Path { bbox, .. } => {
+            DrawOp::Path { bbox, .. } | DrawOp::GlyphPath { bbox, .. } => {
                 let bbox = rect(*bbox);
                 if bbox.width() > 0.0 && bbox.height() > 0.0 {
                     let kind = if bbox.height() <= 1.0 || bbox.width() <= 1.0 {
