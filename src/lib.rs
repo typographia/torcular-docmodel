@@ -14,16 +14,16 @@
 
 pub mod analysis;
 pub mod attrs;
-pub mod grid;
-pub mod provider;
-pub mod source;
-pub mod geometry;
 #[cfg(feature = "display-adapter")]
 pub mod display;
+pub mod geometry;
+pub mod grid;
 #[cfg(feature = "layout-adapter")]
 pub mod layout;
-pub mod semantic;
 pub mod placement;
+pub mod provider;
+pub mod semantic;
+pub mod source;
 pub mod translate;
 pub mod units;
 pub mod visual;
@@ -32,30 +32,30 @@ pub use analysis::{
     AnalyzedCell, AnalyzedLine, AnalyzedPage, AnalyzedRegion, AnalyzedTable, LayoutAnalysis,
 };
 pub use attrs::Attrs;
+#[cfg(feature = "display-adapter")]
+pub use display::visual_page_with_display;
+pub use geometry::{Affine, Point, Pt, Quad, Rect};
 pub use grid::{grid_from_rules, CellBox, GridCell, TableGrid};
+#[cfg(feature = "layout-adapter")]
+pub use layout::{visual_doc, visual_page};
+pub use placement::{LinePlacement, UnitPlacement};
+pub use provider::{MockZhProvider, PerturbationProvider, ShiftMockProvider, TranslationProvider};
 pub use source::{
     apply_cell_grids, apply_cell_grids_tracked, build_source_paragraphs, grid_from_rules_and_text,
     protected_spans, CellSlotAssignment, SemClass, SourceGlyph, SourceLine, SourceLineSeed,
     SourcePage, SourceParagraph, SourceRun, SourceSeg, SourceStyleSpan, SourceWord, SplitCells,
 };
-pub use provider::{MockZhProvider, PerturbationProvider, ShiftMockProvider, TranslationProvider};
-pub use geometry::{Affine, Point, Pt, Quad, Rect};
-pub use placement::{LinePlacement, UnitPlacement};
 pub use translate::{
     ImportReport, LayoutBox, OverflowPolicy, Placeholder, PlaceholderKind, Policy, PolicyAction,
     TaggedText, TargetPair, TransDoc, TransUnit, UnitId, UnitKind, UnitStatus,
 };
-#[cfg(feature = "display-adapter")]
-pub use display::visual_page_with_display;
-#[cfg(feature = "layout-adapter")]
-pub use layout::{visual_doc, visual_page};
 
+pub use semantic::*;
 pub use visual::{
     Char, CharStyle, FontFace, FontId, GraphicsKind, GraphicsRef, ImageRef, Justify, PaintCopies,
     Region, RegionId, RegionKind, SourceRef, StyleSpan, TextAlign, TextContent, TextLine,
     VisualDoc, VisualPage, WritingMode,
 };
-pub use semantic::*;
 
 #[cfg(test)]
 mod tests {

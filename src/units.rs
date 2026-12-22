@@ -64,26 +64,12 @@ fn collect_block(
             if let Some(table) = &block.table {
                 if let Some(caption) = &table.caption {
                     for child in &caption.long {
-                        collect_block(
-                            child,
-                            semantic,
-                            regions,
-                            units,
-                            next_unit,
-                            next_placeholder,
-                        );
+                        collect_block(child, semantic, regions, units, next_unit, next_placeholder);
                     }
                 }
                 for cell in table.head.iter().chain(&table.body).chain(&table.foot) {
                     for child in &cell.blocks {
-                        collect_block(
-                            child,
-                            semantic,
-                            regions,
-                            units,
-                            next_unit,
-                            next_placeholder,
-                        );
+                        collect_block(child, semantic, regions, units, next_unit, next_placeholder);
                     }
                 }
             }
@@ -93,49 +79,21 @@ fn collect_block(
             if let Some(figure) = &block.figure {
                 if let Some(caption) = &figure.caption {
                     for child in &caption.long {
-                        collect_block(
-                            child,
-                            semantic,
-                            regions,
-                            units,
-                            next_unit,
-                            next_placeholder,
-                        );
+                        collect_block(child, semantic, regions, units, next_unit, next_placeholder);
                     }
                 }
                 for child in &figure.blocks {
-                    collect_block(
-                        child,
-                        semantic,
-                        regions,
-                        units,
-                        next_unit,
-                        next_placeholder,
-                    );
+                    collect_block(child, semantic, regions, units, next_unit, next_placeholder);
                 }
             }
             return;
         }
         BlockKind::Div | BlockKind::BlockQuote => {
             if !block.inlines.is_empty() {
-                push_unit(
-                    block,
-                    semantic,
-                    regions,
-                    units,
-                    next_unit,
-                    next_placeholder,
-                );
+                push_unit(block, semantic, regions, units, next_unit, next_placeholder);
             }
             for child in &block.blocks {
-                collect_block(
-                    child,
-                    semantic,
-                    regions,
-                    units,
-                    next_unit,
-                    next_placeholder,
-                );
+                collect_block(child, semantic, regions, units, next_unit, next_placeholder);
             }
             return;
         }
@@ -143,24 +101,10 @@ fn collect_block(
     }
 
     if !block.inlines.is_empty() {
-        push_unit(
-            block,
-            semantic,
-            regions,
-            units,
-            next_unit,
-            next_placeholder,
-        );
+        push_unit(block, semantic, regions, units, next_unit, next_placeholder);
     }
     for child in &block.blocks {
-        collect_block(
-            child,
-            semantic,
-            regions,
-            units,
-            next_unit,
-            next_placeholder,
-        );
+        collect_block(child, semantic, regions, units, next_unit, next_placeholder);
     }
 }
 
@@ -204,7 +148,10 @@ fn push_unit(
         size,
         source,
         target: None,
-        style: region.text.as_ref().map_or_else(Default::default, |text| text.style),
+        style: region
+            .text
+            .as_ref()
+            .map_or_else(Default::default, |text| text.style),
         constraints: layout_box(region),
         status,
         continuation: None,
@@ -315,10 +262,7 @@ fn placeholder_kind(kind: InlineKind) -> PlaceholderKind {
         InlineKind::Cite => PlaceholderKind::Citation,
         InlineKind::Image => PlaceholderKind::Image,
         InlineKind::Link => PlaceholderKind::Link,
-        InlineKind::RawPdf
-        | InlineKind::Opaque
-        | InlineKind::Note
-        | _ => PlaceholderKind::Other,
+        InlineKind::RawPdf | InlineKind::Opaque | InlineKind::Note | _ => PlaceholderKind::Other,
     }
 }
 
@@ -363,7 +307,10 @@ fn policy_for(kind: UnitKind) -> Policy {
 }
 
 fn layout_box(region: &Region) -> LayoutBox {
-    let align = region.text.as_ref().map_or(TextAlign::Left, |text| text.align);
+    let align = region
+        .text
+        .as_ref()
+        .map_or(TextAlign::Left, |text| text.align);
     let direction = region
         .text
         .as_ref()

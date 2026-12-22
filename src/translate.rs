@@ -292,7 +292,10 @@ impl TransDoc {
         left_label: String,
         right_label: String,
     ) -> Option<UnitId> {
-        let index = self.units.iter().position(|candidate| candidate.id == unit)?;
+        let index = self
+            .units
+            .iter()
+            .position(|candidate| candidate.id == unit)?;
         let mut continuation = self.units[index].clone();
         let id = self
             .units
@@ -337,11 +340,8 @@ impl TransDoc {
     /// (an overflow pair) is left alone.  Returns the number of links made.
     pub fn link_cross_page_continuations(&mut self) -> usize {
         use std::collections::BTreeMap;
-        let overflow_units: std::collections::HashSet<UnitId> = self
-            .pairs
-            .iter()
-            .map(|pair| pair.continuation)
-            .collect();
+        let overflow_units: std::collections::HashSet<UnitId> =
+            self.pairs.iter().map(|pair| pair.continuation).collect();
         let mut pages: BTreeMap<u32, Vec<UnitId>> = BTreeMap::new();
         for unit in &self.units {
             if unit.target.is_none() || unit.continuation.is_some() {
@@ -431,7 +431,8 @@ impl TransDoc {
     /// cannot be split around them) are reported and left untranslated.
     pub fn import_targets(&mut self, pairs: &[TargetPair]) -> ImportReport {
         use std::collections::{HashMap, HashSet};
-        let by_id: HashMap<UnitId, &TargetPair> = pairs.iter().map(|pair| (pair.id, pair)).collect();
+        let by_id: HashMap<UnitId, &TargetPair> =
+            pairs.iter().map(|pair| (pair.id, pair)).collect();
         let mut report = ImportReport::default();
         let mut seen: HashSet<UnitId> = HashSet::new();
         for unit in &mut self.units {
@@ -542,7 +543,19 @@ fn ends_open(text: &str) -> bool {
         .is_none_or(|ch| {
             !matches!(
                 ch,
-                '.' | '!' | '?' | ':' | ';' | '。' | '！' | '？' | '：' | '；' | '…' | '”' | '」' | '』'
+                '.' | '!'
+                    | '?'
+                    | ':'
+                    | ';'
+                    | '。'
+                    | '！'
+                    | '？'
+                    | '：'
+                    | '；'
+                    | '…'
+                    | '”'
+                    | '」'
+                    | '』'
             )
         })
 }

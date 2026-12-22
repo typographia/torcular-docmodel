@@ -346,8 +346,11 @@ impl SemanticDoc {
 
         let mut next = 1_u32;
         for page in &visual.pages {
-            let by_id: BTreeMap<RegionId, &Region> =
-                page.regions.iter().map(|region| (region.id, region)).collect();
+            let by_id: BTreeMap<RegionId, &Region> = page
+                .regions
+                .iter()
+                .map(|region| (region.id, region))
+                .collect();
             let mut roots: Vec<RegionId> = Vec::new();
             for region_id in &page.reading_order {
                 if let Some(region) = by_id.get(region_id) {
@@ -386,10 +389,7 @@ fn is_root(region: &Region, by_id: &BTreeMap<RegionId, &Region>) -> bool {
         .map_or(true, |parent| !by_id.contains_key(&parent))
 }
 
-fn children_of<'a>(
-    region: &Region,
-    by_id: &BTreeMap<RegionId, &'a Region>,
-) -> Vec<&'a Region> {
+fn children_of<'a>(region: &Region, by_id: &BTreeMap<RegionId, &'a Region>) -> Vec<&'a Region> {
     let mut seen = BTreeSet::new();
     let mut children = Vec::new();
     for id in &region.children {
@@ -502,15 +502,7 @@ fn table_block(
             .collect();
         columns = direct.len();
         for (column, cell) in direct.iter().enumerate() {
-            let cell = cell_from_region(
-                cell,
-                by_id,
-                next,
-                spans,
-                0,
-                column as u32,
-                depth + 1,
-            );
+            let cell = cell_from_region(cell, by_id, next, spans, 0, column as u32, depth + 1);
             columns = columns.max(column + cell.col_span as usize);
             body.push(cell);
         }
@@ -715,7 +707,12 @@ fn text_block(
         block.text = Some(
             text.lines
                 .iter()
-                .map(|line| line.chars.iter().filter_map(|ch| ch.unicode).collect::<String>())
+                .map(|line| {
+                    line.chars
+                        .iter()
+                        .filter_map(|ch| ch.unicode)
+                        .collect::<String>()
+                })
                 .collect::<Vec<_>>()
                 .join("\n"),
         );

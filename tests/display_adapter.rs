@@ -35,7 +35,10 @@ fn display_ops_become_regions_and_groups_recurse() {
 
     let visual = visual_page_with_display(&page, &display);
     assert_eq!(visual.regions.len(), 2);
-    assert!(visual.regions.iter().all(|region| region.kind == RegionKind::Drawing));
+    assert!(visual
+        .regions
+        .iter()
+        .all(|region| region.kind == RegionKind::Drawing));
     assert!(visual
         .regions
         .iter()

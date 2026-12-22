@@ -68,9 +68,21 @@ fn visual() -> VisualDoc {
             glyph('B', 10.0),
         ])),
     );
-    let heading = region(2, RegionKind::Heading, Some(text_content(vec![glyph('H', 0.0)])));
-    let header = region(3, RegionKind::Header, Some(text_content(vec![glyph('R', 0.0)])));
-    let cell = region(4, RegionKind::TableCell, Some(text_content(vec![glyph('C', 0.0)])));
+    let heading = region(
+        2,
+        RegionKind::Heading,
+        Some(text_content(vec![glyph('H', 0.0)])),
+    );
+    let header = region(
+        3,
+        RegionKind::Header,
+        Some(text_content(vec![glyph('R', 0.0)])),
+    );
+    let cell = region(
+        4,
+        RegionKind::TableCell,
+        Some(text_content(vec![glyph('C', 0.0)])),
+    );
     VisualDoc {
         fonts: Vec::new(),
         pages: vec![VisualPage {
@@ -105,9 +117,18 @@ fn semantic_blocks_become_units_with_kind_policy_and_node_id() {
     assert_eq!(trans.units[0].page, 1);
     assert_eq!(trans.units[0].regions, vec![1]);
     assert_eq!(trans.units[0].node, Some(semantic.blocks[0].id));
-    assert_eq!(trans.units[2].policy.action, torcular_docmodel::PolicyAction::Skip);
-    assert_eq!(trans.units[2].status, torcular_docmodel::UnitStatus::Skipped);
-    assert_eq!(trans.units[0].policy.action, torcular_docmodel::PolicyAction::Translate);
+    assert_eq!(
+        trans.units[2].policy.action,
+        torcular_docmodel::PolicyAction::Skip
+    );
+    assert_eq!(
+        trans.units[2].status,
+        torcular_docmodel::UnitStatus::Skipped
+    );
+    assert_eq!(
+        trans.units[0].policy.action,
+        torcular_docmodel::PolicyAction::Translate
+    );
 }
 
 #[test]

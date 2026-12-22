@@ -73,7 +73,11 @@ fn semantic_projection_keeps_region_and_character_ranges() {
             glyph('B', 10.0),
         ])),
     );
-    let heading = region(8, RegionKind::Heading, Some(text_content(vec![glyph('H', 0.0)])));
+    let heading = region(
+        8,
+        RegionKind::Heading,
+        Some(text_content(vec![glyph('H', 0.0)])),
+    );
     let drawing = region(9, RegionKind::Drawing, None);
     let visual = VisualDoc {
         fonts: Vec::new(),
@@ -86,7 +90,10 @@ fn semantic_projection_keeps_region_and_character_ranges() {
     };
 
     let semantic = SemanticDoc::from_visual(&visual);
-    assert_eq!(semantic.meta.get("pages"), Some(&MetaValue::String("1".into())));
+    assert_eq!(
+        semantic.meta.get("pages"),
+        Some(&MetaValue::String("1".into()))
+    );
     assert_eq!(semantic.blocks.len(), 3);
 
     let para = &semantic.blocks[0];
@@ -94,10 +101,20 @@ fn semantic_projection_keeps_region_and_character_ranges() {
     assert_eq!(para.region, Some(7));
     assert!(para.attrs.has_class("paragraph"));
     let kinds: Vec<InlineKind> = para.inlines.iter().map(|inline| inline.kind).collect();
-    assert_eq!(kinds, vec![InlineKind::Str, InlineKind::Space, InlineKind::Str]);
-    let texts: Vec<Option<&str>> = para.inlines.iter().map(|inline| inline.text.as_deref()).collect();
+    assert_eq!(
+        kinds,
+        vec![InlineKind::Str, InlineKind::Space, InlineKind::Str]
+    );
+    let texts: Vec<Option<&str>> = para
+        .inlines
+        .iter()
+        .map(|inline| inline.text.as_deref())
+        .collect();
     assert_eq!(texts, vec![Some("A"), None, Some("B")]);
-    assert_eq!(semantic.spans.get(para.id).expect("block span").chars.end, 3);
+    assert_eq!(
+        semantic.spans.get(para.id).expect("block span").chars.end,
+        3
+    );
     for inline in &para.inlines {
         assert!(semantic.spans.get(inline.id).is_some(), "inline span");
     }
@@ -166,7 +183,16 @@ fn table_and_figure_children_become_structured_blocks() {
             index: 1,
             box_page: Rect::new(0.0, 0.0, 612.0, 792.0),
             regions: vec![
-                table, caption, row1, row2, cell15, cell16, cell17, cell18, figure, fig_caption,
+                table,
+                caption,
+                row1,
+                row2,
+                cell15,
+                cell16,
+                cell17,
+                cell18,
+                figure,
+                fig_caption,
                 fig_body,
             ],
             reading_order: vec![10, 20],
@@ -191,10 +217,7 @@ fn table_and_figure_children_become_structured_blocks() {
         Some("A")
     );
     // Cell regions are not duplicated at top level.
-    assert!(!semantic
-        .blocks
-        .iter()
-        .any(|block| block.region == Some(15)));
+    assert!(!semantic.blocks.iter().any(|block| block.region == Some(15)));
 
     let figure_block = &semantic.blocks[1];
     assert_eq!(figure_block.kind, BlockKind::Figure);
@@ -296,6 +319,10 @@ fn table_attrs_carry_short_caption_and_cell_spans() {
     assert_eq!(table.head[0].col_span, 3);
     assert_eq!(table.head[1].row_span, 2);
     assert_eq!(table.columns.len(), 3);
-    let short = table.caption.as_ref().and_then(|caption| caption.short.as_ref()).expect("short");
+    let short = table
+        .caption
+        .as_ref()
+        .and_then(|caption| caption.short.as_ref())
+        .expect("short");
     assert_eq!(short[0].text.as_deref(), Some("S"));
 }

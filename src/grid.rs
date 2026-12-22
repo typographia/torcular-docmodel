@@ -184,7 +184,7 @@ pub fn grid_from_rules(region: Rect, rules: &PageRules) -> Option<TableGrid> {
         return None;
     }
     let min_band: Coord = PT; // 1 pt
-    // ys is ascending (bottom to top); the topmost band is row 0.
+                              // ys is ascending (bottom to top); the topmost band is row 0.
     let rows = ys.len() - 1;
     let mut cells: Vec<GridCell> = Vec::new();
     for (column, pair) in xs.windows(2).enumerate() {
@@ -239,14 +239,19 @@ mod tests {
             horizontal: vec![(0, 100 * M, 0), (0, 100 * M, 20 * M), (0, 100 * M, 40 * M)],
             vertical: vec![(0, 40 * M, 0), (0, 40 * M, 50 * M), (0, 40 * M, 100 * M)],
         };
-        let grid = grid_from_rules(Rect::new(0, 0, 100 * M, 40 * M), &rules)
-            .expect("2x2 grid");
+        let grid = grid_from_rules(Rect::new(0, 0, 100 * M, 40 * M), &rules).expect("2x2 grid");
         assert_eq!(grid.cells.len(), 4);
-        let mut positions: Vec<(u32, u32)> =
-            grid.cells.iter().map(|cell| (cell.row, cell.column)).collect();
+        let mut positions: Vec<(u32, u32)> = grid
+            .cells
+            .iter()
+            .map(|cell| (cell.row, cell.column))
+            .collect();
         positions.sort_unstable();
         assert_eq!(positions, vec![(0, 0), (0, 1), (1, 0), (1, 1)]);
-        assert!(grid.cells.iter().all(|cell| cell.row_span == 1 && cell.col_span == 1));
+        assert!(grid
+            .cells
+            .iter()
+            .all(|cell| cell.row_span == 1 && cell.col_span == 1));
         // Row 0 is the topmost band.
         let top_left = grid
             .cells
@@ -285,10 +290,12 @@ mod tests {
             ],
         };
         grid.index_cells();
-        let mut positions: Vec<(u32, u32)> =
-            grid.cells.iter().map(|cell| (cell.row, cell.column)).collect();
+        let mut positions: Vec<(u32, u32)> = grid
+            .cells
+            .iter()
+            .map(|cell| (cell.row, cell.column))
+            .collect();
         positions.sort_unstable();
         assert_eq!(positions, vec![(0, 0), (0, 1), (1, 0)]);
     }
 }
-

@@ -352,7 +352,12 @@ struct FlatRun {
     /// Per-glyph (text, origin.x, origin.y, advance.x): verbatim re-emission
     /// replays these exactly, so intra-run kerning and glyph baselines are
     /// reproduced instead of approximated by the font's advances.
-    glyphs: Vec<(String, torcular_layout::Coord, torcular_layout::Coord, torcular_layout::Coord)>,
+    glyphs: Vec<(
+        String,
+        torcular_layout::Coord,
+        torcular_layout::Coord,
+        torcular_layout::Coord,
+    )>,
     /// sRGB fill at the show operation (inline colour, e.g. link text).
     fill_rgb: [u8; 3],
     /// The face's /ItalicAngle in degrees (0 = upright/unknown).
@@ -552,7 +557,10 @@ pub struct SourceLine {
 /// Returns column x-ranges, widest first.  Full-width lines (over 60% of
 /// the analysed span) belong to every column they cross; gutters narrower
 /// than 3% of the span are not trusted.
-fn detect_columns(boxes: &[torcular_layout::Rect], span: torcular_layout::Rect) -> Vec<(torcular_layout::Coord, torcular_layout::Coord)> {
+fn detect_columns(
+    boxes: &[torcular_layout::Rect],
+    span: torcular_layout::Rect,
+) -> Vec<(torcular_layout::Coord, torcular_layout::Coord)> {
     let width = span.right - span.left;
     if width <= 0 {
         return vec![];
@@ -909,7 +917,8 @@ pub fn build_source_paragraphs(
                     // word-sized gaps so prose words stay separate.
                     let mut sorted: Vec<&FlatRun> = line.runs.iter().collect();
                     sorted.sort_by_key(|run| run.x);
-                    let mut merged: Vec<(String, torcular_layout::Coord, torcular_layout::Coord)> = Vec::new();
+                    let mut merged: Vec<(String, torcular_layout::Coord, torcular_layout::Coord)> =
+                        Vec::new();
                     for run in sorted {
                         match merged.last_mut() {
                             Some((seg_text, seg_x, seg_w))
@@ -1914,10 +1923,7 @@ impl TransDoc {
     /// a unit of their own.  The split paragraphs and realigned lines are
     /// returned alongside, because the renderer still needs the line-rich
     /// SourceLine payload.
-    pub fn split_cell_units(
-        pages: &[SourcePage],
-        grids_by_page: &[Vec<TableGrid>],
-    ) -> SplitCells {
+    pub fn split_cell_units(pages: &[SourcePage], grids_by_page: &[Vec<TableGrid>]) -> SplitCells {
         let mut all_grids: Vec<TableGrid> = Vec::new();
         let mut out_paragraphs: Vec<Vec<SourceParagraph>> = Vec::with_capacity(pages.len());
         let mut out_lines: Vec<Vec<Vec<SourceLine>>> = Vec::with_capacity(pages.len());
@@ -1933,11 +1939,8 @@ impl TransDoc {
             let (paragraphs, lines, slots) = if grids.is_empty() {
                 (page.paragraphs.clone(), lines_in, Vec::new())
             } else {
-                let ((paragraphs, lines), slots) = apply_cell_grids_tracked(
-                    grids,
-                    page.paragraphs.clone(),
-                    lines_in,
-                );
+                let ((paragraphs, lines), slots) =
+                    apply_cell_grids_tracked(grids, page.paragraphs.clone(), lines_in);
                 (paragraphs, lines, slots)
             };
             let by_id: std::collections::HashMap<u32, CellSlotAssignment> = slots
@@ -2002,7 +2005,9 @@ fn unit_from_source(
             page,
             ..SourceRef::default()
         }],
-        word_slots: lines.map(|lines| slots_for_lines(lines)).unwrap_or_default(),
+        word_slots: lines
+            .map(|lines| slots_for_lines(lines))
+            .unwrap_or_default(),
         cell: None,
         line_anchored: paragraph.line_anchored,
         vertical: paragraph.has_vertical_line,
@@ -2094,4 +2099,3 @@ fn slots_for_lines(lines: &[SourceLine]) -> Vec<Vec<WordSlot>> {
         })
         .collect()
 }
-

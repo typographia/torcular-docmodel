@@ -1,8 +1,6 @@
 //! Overflow continuations: the page pair an overflowing unit leaves behind.
 
-use torcular_docmodel::{
-    TaggedText, TransDoc, TransUnit, UnitStatus,
-};
+use torcular_docmodel::{TaggedText, TransDoc, TransUnit, UnitStatus};
 
 fn translated_unit(id: u32, page: u32) -> TransUnit {
     TransUnit {

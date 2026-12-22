@@ -169,10 +169,7 @@ fn heuristic_analysis_labels_paragraphs_and_derives_rule_tables() {
     for (baseline, left, right) in [(30.0, "Header", "A"), (10.0, "First", "second")] {
         let mut line = line(left, baseline as i64);
         line.text = format!("{left} {right}");
-        line.runs_typography = vec![
-            run(left, 4.0, 20.0),
-            run(right, 60.0, 25.0),
-        ];
+        line.runs_typography = vec![run(left, 4.0, 20.0), run(right, 60.0, 25.0)];
         lines.push(line);
     }
     let page = SourcePage {
@@ -190,16 +187,8 @@ fn heuristic_analysis_labels_paragraphs_and_derives_rule_tables() {
         lines: vec![lines],
     };
     let rules = PageRules {
-        horizontal: vec![
-            (0, 100 * M, 0),
-            (0, 100 * M, 20 * M),
-            (0, 100 * M, 40 * M),
-        ],
-        vertical: vec![
-            (0, 40 * M, 0),
-            (0, 40 * M, 50 * M),
-            (0, 40 * M, 100 * M),
-        ],
+        horizontal: vec![(0, 100 * M, 0), (0, 100 * M, 20 * M), (0, 100 * M, 40 * M)],
+        vertical: vec![(0, 40 * M, 0), (0, 40 * M, 50 * M), (0, 40 * M, 100 * M)],
     };
     let analyzed = heuristic::analyze_page(&page, &rules);
     assert_eq!(analyzed.page, Some(1));
@@ -210,12 +199,14 @@ fn heuristic_analysis_labels_paragraphs_and_derives_rule_tables() {
     let grids = analyzed.table_grids();
     assert_eq!(grids.len(), 1);
     assert_eq!(grids[0].cells.len(), 4);
-    let mut positions: Vec<(u32, u32)> =
-        grids[0].cells.iter().map(|cell| (cell.row, cell.column)).collect();
+    let mut positions: Vec<(u32, u32)> = grids[0]
+        .cells
+        .iter()
+        .map(|cell| (cell.row, cell.column))
+        .collect();
     positions.sort_unstable();
     assert_eq!(positions, vec![(0, 0), (0, 1), (1, 0), (1, 1)]);
 }
-
 
 #[test]
 fn partial_reading_order_keeps_builder_order() {
@@ -251,7 +242,6 @@ fn partial_reading_order_keeps_builder_order() {
     // Classification still applied even though the order was not.
     assert_eq!(page.paragraphs[1].class, SemClass::Heading);
 }
-
 
 #[test]
 fn ocr_lines_fill_a_textless_page() {
@@ -310,7 +300,6 @@ fn ocr_lines_do_not_overwrite_reader_text() {
     assert_eq!(page.paragraphs[0].text, "Reader text");
 }
 
-
 #[test]
 fn ocr_lines_fill_an_empty_paragraph() {
     let mut page = SourcePage {
@@ -331,12 +320,15 @@ fn ocr_lines_fill_an_empty_paragraph() {
     }"#;
     let analysis: LayoutAnalysis = serde_json::from_str(json).expect("parse");
     analysis.page(1).expect("page").apply(&mut page);
-    assert_eq!(page.paragraphs.len(), 1, "no duplicate synthesized paragraph");
+    assert_eq!(
+        page.paragraphs.len(),
+        1,
+        "no duplicate synthesized paragraph"
+    );
     assert_eq!(page.paragraphs[0].text, "Filled by OCR");
     assert_eq!(page.lines[0].len(), 1);
     assert_eq!(page.lines[0][0].text, "Filled by OCR");
 }
-
 
 #[test]
 fn ocr_region_next_to_reader_text_adds_only_the_uncovered_block() {
@@ -364,4 +356,3 @@ fn ocr_region_next_to_reader_text_adds_only_the_uncovered_block() {
     assert_eq!(page.paragraphs[1].text, "New caption block");
     assert_eq!(page.paragraphs[1].class, SemClass::Caption);
 }
-

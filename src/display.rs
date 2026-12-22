@@ -5,10 +5,10 @@
 //! The DisplayList uses layout micro-points, so the conversion is exact.
 
 use crate::geometry::{Affine, Quad, Rect};
+use crate::layout::visual_page;
 use crate::visual::{
     GraphicsKind, GraphicsRef, ImageRef, Region, RegionKind, SourceRef, VisualPage,
 };
-use crate::layout::visual_page;
 use torcular_display::{DisplayList, DrawOp};
 use torcular_layout::{LayoutPage, MICRO_POINTS_PER_POINT};
 
@@ -19,7 +19,12 @@ fn pt(value: i64) -> f64 {
 }
 
 fn rect(value: torcular_layout::Rect) -> Rect {
-    Rect::new(pt(value.left), pt(value.bottom), pt(value.right), pt(value.top))
+    Rect::new(
+        pt(value.left),
+        pt(value.bottom),
+        pt(value.right),
+        pt(value.top),
+    )
 }
 
 fn source(page: u32) -> SourceRef {
@@ -36,7 +41,13 @@ fn source(page: u32) -> SourceRef {
 #[must_use]
 pub fn visual_page_with_display(page: &LayoutPage, display: &DisplayList) -> VisualPage {
     let mut visual = visual_page(page);
-    let mut next_id = visual.regions.iter().map(|region| region.id).max().unwrap_or(0) + 1;
+    let mut next_id = visual
+        .regions
+        .iter()
+        .map(|region| region.id)
+        .max()
+        .unwrap_or(0)
+        + 1;
     let mut next_order = visual
         .regions
         .iter()
@@ -162,7 +173,14 @@ fn make_region(
         }),
         source,
         confidence: 1.0,
-        raw_label: Some(if image { "display:image" } else { "display:path" }.to_string()),
+        raw_label: Some(
+            if image {
+                "display:image"
+            } else {
+                "display:path"
+            }
+            .to_string(),
+        ),
         attrs: None,
     }
 }

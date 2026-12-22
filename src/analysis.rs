@@ -106,10 +106,7 @@ impl AnalyzedPage {
     /// Convert the analyzed tables into grids (PDF points -> micro-points).
     #[must_use]
     pub fn table_grids(&self) -> Vec<TableGrid> {
-        self.tables
-            .iter()
-            .filter_map(analyzed_table_grid)
-            .collect()
+        self.tables.iter().filter_map(analyzed_table_grid).collect()
     }
 
     /// Apply the analysis to a source page, in one pass:
@@ -159,10 +156,7 @@ impl AnalyzedPage {
             let Some(region_index) = best_ocr[index] else {
                 continue;
             };
-            let has_lines = page
-                .lines
-                .get(index)
-                .is_some_and(|lines| !lines.is_empty());
+            let has_lines = page.lines.get(index).is_some_and(|lines| !lines.is_empty());
             if !page.paragraphs[index].text.trim().is_empty() || has_lines {
                 continue;
             }
@@ -244,7 +238,10 @@ impl AnalyzedPage {
         if indices.windows(2).all(|pair| pair[0] < pair[1]) {
             return;
         }
-        let paragraphs: Vec<_> = indices.iter().map(|i| page.paragraphs[*i].clone()).collect();
+        let paragraphs: Vec<_> = indices
+            .iter()
+            .map(|i| page.paragraphs[*i].clone())
+            .collect();
         let lines: Vec<_> = indices.iter().map(|i| page.lines[*i].clone()).collect();
         page.paragraphs = paragraphs;
         page.lines = lines;
@@ -272,13 +269,12 @@ pub fn class_for_label(label: &str) -> Option<SemClass> {
         }
         "footnote" | "page_footnote" => Some(SemClass::Footnote),
         "reference" | "ref_text" | "reference_list" => Some(SemClass::Reference),
-        "equation" | "formula" | "formula_number" | "interline_equation" => {
-            Some(SemClass::Formula)
-        }
+        "equation" | "formula" | "formula_number" | "interline_equation" => Some(SemClass::Formula),
         "list" | "list_item" | "list_item_body" => Some(SemClass::ListItem),
         "code" | "algorithm" => Some(SemClass::Code),
-        "figure" | "picture" | "image" | "chart" | "seal" | "header_image"
-        | "footer_image" => Some(SemClass::Abandon),
+        "figure" | "picture" | "image" | "chart" | "seal" | "header_image" | "footer_image" => {
+            Some(SemClass::Abandon)
+        }
         // A table region is consumed by the cell split, not by classification.
         _ => None,
     }
@@ -449,7 +445,6 @@ pub mod heuristic {
     }
 }
 
-
 fn region_text(region: &AnalyzedRegion) -> String {
     region
         .lines
@@ -500,4 +495,3 @@ fn rect_from_bbox(bbox: &[f64; 4]) -> Rect {
         top: (bbox[3] * pt) as Coord,
     }
 }
-
